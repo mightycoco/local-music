@@ -29,8 +29,49 @@ object OpenSourceLicenses {
                                     "Copyright 2010-2024 JetBrains s.r.o. and Kotlin Programming Language contributors",
                             licenseName = "Apache License 2.0",
                             licenseText = APACHE_LICENSE_2_0
+                    ),
+                    OpenSourceLicenseNotice(
+                            name = "Multiplatform Markdown Renderer and Extended Spans",
+                            copyright = "Copyright 2022 Mike Penz; Copyright 2023 Saket Narayan",
+                            licenseName = "Apache License 2.0",
+                            licenseText = APACHE_LICENSE_2_0
+                    ),
+                    OpenSourceLicenseNotice(
+                            name = "JetBrains Markdown",
+                            copyright = "JetBrains s.r.o. and contributors",
+                            licenseName = "Apache License 2.0",
+                            licenseText = APACHE_LICENSE_2_0
+                    ),
+                    OpenSourceLicenseNotice(
+                            name = "MarkdownComposer (included in Markdown Renderer)",
+                            copyright = "Copyright (c) 2021 Erik Hellman",
+                            licenseName = "MIT License",
+                            licenseText = MARKDOWN_COMPOSER_MIT_LICENSE
                     )
             )
+
+    private const val MARKDOWN_COMPOSER_MIT_LICENSE =
+            """MIT License
+
+Copyright (c) 2021 Erik Hellman
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE."""
 
     private const val APACHE_LICENSE_2_0 =
             """Apache License

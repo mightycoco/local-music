@@ -35,6 +35,8 @@ flowchart LR
 
 ## Implemented Feature Slices
 
+The About section owns an activity-scoped `AppUpdateViewModel`, separate from library/playback state. `GitHubReleaseRepository` reads stable published releases from the fixed public repository and compares numeric version components. `VerifiedApkDownloader` streams bounded HTTPS APKs into a private update cache, checks size and optional SHA-256, and delegates package/version/signing validation to `AndroidApkInstaller`. The Compose boundary launches per-app unknown-source settings and Android's package installer through Activity Result APIs, rechecking permission on return and preserving pending work across rotation. A narrowly scoped FileProvider grants the installer read access only to the update cache. No background update checks or unattended installation occur. Gradle packages the source changelog into each APK; the About dialog renders its matching version section with the native Compose Markdown renderer.
+
 MediaStore scanning is implemented behind `MusicRepository`, sorted by `MediaStore.DATE_ADDED` for the default recently added view. SAF folder scanning is a separate data source merged through `CompositeMusicScanner`, then normalized by the shared duplicate detection pipeline before Room persistence.
 
 The Room library schema retains local browsing and search metadata including artist, album, album artist, genre, composer, year, comments, description, and folder. Instant search also matches persisted playlist membership names. Scan generations reconcile deletions only after complete scans, so transient MediaStore or SAF failures cannot erase indexed songs. Schema migrations are explicit so installed libraries retain user state as metadata support expands.

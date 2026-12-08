@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ internal fun SettingsContent(
     actions: SettingsFeatureActions
 ) {
     var selectedLicenseNotice by remember { mutableStateOf<OpenSourceLicenseNotice?>(null) }
+    var showLicenseList by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier.padding(top = 24.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -202,11 +204,28 @@ internal fun SettingsContent(
             text = "Local Music ${BuildConfig.VERSION_NAME}",
             style = MaterialTheme.typography.bodySmall
         )
-        OutlinedButton(onClick = { selectedLicenseNotice = OpenSourceLicenses.notices.first() }) {
+        AboutUpdateSection()
+        OutlinedButton(onClick = { showLicenseList = true }) {
             Text("Open source licenses")
         }
     }
 
+    if (showLicenseList) {
+        AlertDialog(
+            onDismissRequest = { showLicenseList = false },
+            title = { Text("Open source licenses") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    OpenSourceLicenses.notices.forEach { notice ->
+                        TextButton(onClick = { showLicenseList = false; selectedLicenseNotice = notice }) {
+                            Text(notice.name)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showLicenseList = false }) { Text("Close") } }
+        )
+    }
     selectedLicenseNotice?.let { notice ->
         LicenseNoticeDialog(notice = notice, onDismiss = { selectedLicenseNotice = null })
     }

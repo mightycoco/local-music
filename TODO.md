@@ -10,6 +10,8 @@
 - [x] Support clone-local Git configuration for local signing and environment-backed tagged-CI release bundles.
 - [x] Add a manual minor/major GitHub release workflow that commits app versions, builds a signed APK, and publishes a version tag with a Release asset.
 - [x] Generate a versioned minor/major changelog section from included commits during each manual release.
+- [x] Add What's new and GitHub update/install actions in About, with Markdown notes and system installation permission handling.
+- [ ] Validate an end-to-end signed GitHub APK update on a device, including denied/granted install permission and installer cancellation.
 
 ## Next Feature Slice
 

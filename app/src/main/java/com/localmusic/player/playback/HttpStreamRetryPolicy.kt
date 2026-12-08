@@ -5,6 +5,7 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import java.net.URI
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class HttpStreamRetryPolicy : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
         if (!isHttpStream(loadErrorInfo.loadEventInfo.dataSpec.uri.toString())) {

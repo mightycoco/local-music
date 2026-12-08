@@ -11,6 +11,12 @@ import javax.xml.parsers.DocumentBuilderFactory
 
 val appIconSource = layout.projectDirectory.file("src/main/icon/app_icon.svg")
 val generatedIconResources = layout.buildDirectory.dir("generated/res/appIcon")
+val generatedChangelogAssets = layout.buildDirectory.dir("generated/assets/changelog")
+
+val generateChangelogAssets by tasks.registering(Copy::class) {
+    from(rootProject.layout.projectDirectory.file("CHANGELOG.md"))
+    into(generatedChangelogAssets)
+}
 
 val generateAppIcon by tasks.registering {
     inputs.file(appIconSource)
@@ -165,11 +171,13 @@ android {
 
     sourceSets.named("main") {
         res.srcDir(generatedIconResources)
+        assets.srcDir(generatedChangelogAssets)
     }
 }
 
 tasks.named("preBuild").configure {
     dependsOn(generateAppIcon)
+    dependsOn(generateChangelogAssets)
 }
 
 ksp {
@@ -198,6 +206,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.coil.compose)
+    implementation(libs.markdown.renderer.m3)
     implementation(libs.google.play.services.cast.framework)
 
     ksp(libs.androidx.room.compiler)
