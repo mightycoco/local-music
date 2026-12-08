@@ -11,9 +11,13 @@ internal fun LibraryQuery.toSqlQuery(includeWindow: Boolean = true): SupportSQLi
     val arguments = mutableListOf<Any>()
 
     filter.toSelection(selection, arguments)
-    browseValue?.trim()?.takeIf(String::isNotEmpty)?.let { value ->
-        selection += "${filter.browseColumn()} COLLATE NOCASE = ?"
-        arguments += value
+    // Ignore a stale facet selection on non-facet filters. Query generation
+    // must not throw while Paging creates a source during a screen transition.
+    filter.browseColumn()?.let { column ->
+        browseValue?.trim()?.takeIf(String::isNotEmpty)?.let { value ->
+            selection += "$column COLLATE NOCASE = ?"
+            arguments += value
+        }
     }
     appendSearchSelection(searchQuery, selection, arguments)
 
@@ -52,7 +56,7 @@ private fun appendSearchSelection(
 }
 
 internal fun LibraryQuery.toFacetSqlQuery(): SupportSQLiteQuery {
-    val column = filter.browseColumn()
+    val column = requireNotNull(filter.browseColumn()) { "$filter does not support facets." }
     val selection = mutableListOf("TRIM($column) != ''")
     val arguments = mutableListOf<Any>()
     appendSearchSelection(searchQuery, selection, arguments)
@@ -84,13 +88,13 @@ private fun LibraryFilter.toSelection(selection: MutableList<String>, arguments:
     }
 }
 
-private fun LibraryFilter.browseColumn(): String =
+private fun LibraryFilter.browseColumn(): String? =
     when (this) {
         LibraryFilter.Artists -> "artist"
         LibraryFilter.Albums -> "album"
         LibraryFilter.Genres -> "genre"
         LibraryFilter.Folders -> "folderName"
-        else -> error("$this does not support a browse value.")
+        else -> null
     }
 
 private fun SortOrder.toOrderBy(): String =

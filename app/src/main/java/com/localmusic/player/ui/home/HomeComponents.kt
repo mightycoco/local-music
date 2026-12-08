@@ -134,6 +134,7 @@ internal fun SongList(
     SongList(
         itemCount = songs.size,
         songAt = songs::get,
+        artworkSnapshot = { songs },
         keyAt = { index -> songs[index].id },
         isInitialLoad = false,
         artworkBySongId = artworkBySongId,
@@ -163,7 +164,8 @@ internal fun PagedSongList(
 ) {
     SongList(
         itemCount = songs.itemCount,
-        songAt = { index -> songs[index] },
+        songAt = { index -> itemAtOrNull(index, songs.itemCount) { songs[it] } },
+        artworkSnapshot = { songs.itemSnapshotList },
         keyAt = null,
         isInitialLoad = songs.loadState.refresh is LoadState.Loading,
         artworkBySongId = artworkBySongId,
@@ -195,6 +197,7 @@ internal fun SongList(
     SongList(
         itemCount = songs.size,
         songAt = songs::get,
+        artworkSnapshot = { songs },
         keyAt = { index -> songs[index].id },
         isInitialLoad = false,
         artworkBySongId = artworkBySongId,
@@ -214,6 +217,7 @@ internal fun SongList(
 private fun SongList(
     itemCount: Int,
     songAt: (Int) -> Song?,
+    artworkSnapshot: () -> List<Song?>,
     keyAt: ((Int) -> Any)?,
     isInitialLoad: Boolean,
     artworkBySongId: Map<String, String>,
@@ -226,15 +230,14 @@ private fun SongList(
     playlists: List<M3uPlaylist>,
     actions: SongListActions
 ) {
-    val currentSongAt by rememberUpdatedState(songAt)
+    val currentArtworkSnapshot by rememberUpdatedState(artworkSnapshot)
     val currentArtworkRequest by rememberUpdatedState(actions.requestArtwork)
-    LaunchedEffect(listState, itemCount) {
+    LaunchedEffect(listState) {
         snapshotFlow {
             val visible = listState.layoutInfo.visibleItemsInfo.map { it.index }
-            val first = visible.firstOrNull() ?: 0
-            val last = visible.lastOrNull() ?: 0
-            (first.coerceAtLeast(0)..(last + 8).coerceAtMost(itemCount - 1))
-                .mapNotNull(currentSongAt)
+            // A new Paging generation can shrink before recomposition updates itemCount.
+            // Read the bounds and rows from one immutable snapshot, without sending load hints.
+            artworkWindowItems(currentArtworkSnapshot(), visible)
         }.distinctUntilChanged().collect { currentArtworkRequest(it) }
     }
     if (isInitialLoad && itemCount == 0) {

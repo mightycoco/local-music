@@ -222,7 +222,9 @@ private fun BrowseFacetList(
     }
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        items(facets, key = { it.value.lowercase() }) { facet ->
+        // SQLite NOCASE only folds ASCII; Unicode case variants can be distinct facets.
+        // Preserve that identity instead of collapsing their keys with Kotlin lowercase().
+        items(facets, key = { it.value }) { facet ->
             ListItem(
                 modifier = Modifier.clickable { onBrowseValueSelected(facet.value) },
                 headlineContent = { Text(facet.value) },

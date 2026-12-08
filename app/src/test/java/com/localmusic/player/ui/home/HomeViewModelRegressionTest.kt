@@ -131,6 +131,45 @@ class HomeViewModelRegressionTest {
         assertEquals(loaded, fixture.model.uiState.value.librarySongs)
     }
 
+    @Test fun switchingFromArtistDetailsToAllSongsClearsTheFacetQuery() = runTest(dispatcher) {
+        val repository = FakeRepository()
+        val fixture = fixture(repository = repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.libraryPagingData.collect {} }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.uiState.collect {} }
+        fixture.model.selectFilter(LibraryFilter.Artists)
+        advanceUntilIdle()
+        fixture.model.selectBrowseValue("Selected artist")
+        advanceUntilIdle()
+        assertEquals("Selected artist", repository.pageQueries.last().browseValue)
+
+        repository.pageQueries.clear()
+        fixture.model.selectFilter(LibraryFilter.AllSongs)
+        advanceUntilIdle()
+
+        assertTrue(repository.pageQueries.isNotEmpty())
+        assertTrue(repository.pageQueries.all { it.filter == LibraryFilter.AllSongs && it.browseValue == null })
+        assertEquals(LibraryFilter.AllSongs, fixture.model.uiState.value.selectedFilter)
+        assertNull(fixture.model.uiState.value.selectedBrowseValue)
+    }
+
+    @Test fun lateFacetClickCannotRestoreAnArtistSelectionOnAllSongs() = runTest(dispatcher) {
+        val repository = FakeRepository()
+        val fixture = fixture(repository = repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.libraryPagingData.collect {} }
+        fixture.model.selectFilter(LibraryFilter.Artists)
+        fixture.model.selectBrowseValue("Previous artist")
+        advanceUntilIdle()
+        fixture.model.selectFilter(LibraryFilter.AllSongs)
+        advanceUntilIdle()
+
+        // A callback from the previous facet composition must not create an
+        // AllSongs request containing a browse value, even after the switch.
+        fixture.model.selectBrowseValue("Previous artist")
+        advanceUntilIdle()
+        assertEquals(LibraryFilter.AllSongs, repository.pageQueries.last().filter)
+        assertNull(repository.pageQueries.last().browseValue)
+    }
+
     private fun fixture(store: FakePlaylistStore = FakePlaylistStore(), playback: FakePlayback = FakePlayback(),
         repository: FakeRepository = FakeRepository()): Fixture {
         val preview = FakePreview()
@@ -211,8 +250,12 @@ class HomeViewModelRegressionTest {
     }
 
     private class FakeRepository(private val catalog: List<Song> = emptyList()) : MusicRepository {
+        val pageQueries = mutableListOf<LibraryQuery>()
         override fun observeLibrary(query: LibraryQuery): Flow<List<Song>> = flowOf(emptyList())
-        override fun pageLibrary(query: LibraryQuery) = flowOf(PagingData.empty<Song>())
+        override fun pageLibrary(query: LibraryQuery): Flow<PagingData<Song>> {
+            pageQueries += query
+            return flowOf(PagingData.empty<Song>())
+        }
         override fun observeLibraryFacets(query: LibraryQuery): Flow<List<LibraryFacet>> = flowOf(emptyList())
         override suspend fun songsByUris(uris: List<String>) = uris.map { song().copy(uri = it) }
         override suspend fun songsByIds(ids: List<String>) = ids.map { id -> catalog.firstOrNull { it.id == id } ?: song().copy(id = id) }

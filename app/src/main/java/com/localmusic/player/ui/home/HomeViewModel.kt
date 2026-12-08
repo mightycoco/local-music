@@ -78,9 +78,13 @@ class HomeViewModel(
     private val libraryPreferences = settings.libraryPreferences
     private val carModePreferences = settings.carModePreferences
 
-    private val selectedFilter =
-        MutableStateFlow(libraryPreferences?.defaultFilter() ?: LibraryFilter.AllSongs)
-    private val selectedBrowseValue = MutableStateFlow<String?>(null)
+    private data class LibrarySelection(val filter: LibraryFilter, val browseValue: String? = null)
+
+    // A filter and its selected facet must change together: All Songs cannot
+    // receive a query containing the previous artist/album/folder selection.
+    private val librarySelection = MutableStateFlow(
+        LibrarySelection(libraryPreferences?.defaultFilter() ?: LibraryFilter.AllSongs)
+    )
     private val sortOrder =
         MutableStateFlow(libraryPreferences?.defaultSortOrder() ?: SortOrder.NewestAdded)
     private val searchQuery = MutableStateFlow("")
@@ -223,14 +227,10 @@ class HomeViewModel(
     }
 
     private val selectionState =
-        combine(selectedFilter, selectedBrowseValue, sortOrder, searchQuery, selectedScreen) { filter,
-                                                                                               browseValue,
-                                                                                               order,
-                                                                                               query,
-                                                                                               screen ->
+        combine(librarySelection, sortOrder, searchQuery, selectedScreen) { selection, order, query, screen ->
             HomeUiState(
-                selectedFilter = filter,
-                selectedBrowseValue = browseValue,
+                selectedFilter = selection.filter,
+                selectedBrowseValue = selection.browseValue,
                 sortOrder = order,
                 searchQuery = query,
                 selectedScreen = screen
@@ -355,10 +355,10 @@ class HomeViewModel(
         }
 
     private val libraryQuery =
-        combine(selectedFilter, selectedBrowseValue, sortOrder, searchQuery) { filter, browseValue, order, query ->
+        combine(librarySelection, sortOrder, searchQuery) { selection, order, query ->
             LibraryQuery(
-                filter = filter,
-                browseValue = browseValue,
+                filter = selection.filter,
+                browseValue = selection.browseValue,
                 sortOrder = order,
                 searchQuery = query
             )
@@ -435,12 +435,13 @@ class HomeViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     fun selectFilter(filter: LibraryFilter) {
-        selectedFilter.value = filter
-        selectedBrowseValue.value = null
+        librarySelection.value = LibrarySelection(filter)
     }
 
     fun selectBrowseValue(value: String?) {
-        selectedBrowseValue.value = value
+        librarySelection.update { selection ->
+            selection.copy(browseValue = value.takeIf { selection.filter.supportsFacets() })
+        }
     }
 
     fun selectSortOrder(order: SortOrder) {
