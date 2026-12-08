@@ -12,6 +12,8 @@ class LocalMusicCastOptionsProvider : OptionsProvider {
             .setReceiverApplicationId(
                 CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID
             )
+            // The SDK dialog otherwise disconnects this sender but leaves radio playing.
+            .setStopReceiverApplicationWhenEndingSession(true)
             .build()
 
     override fun getAdditionalSessionProviders(context: Context): List<SessionProvider>? = null

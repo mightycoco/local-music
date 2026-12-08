@@ -14,6 +14,8 @@
 - Added Cast receiver URI loading with request-matched playback state, confirmed-playing local pause, and remote play/pause control orchestration.
 - Moved the eligible-stream Cast chooser into the Now Playing artwork action row between Favourite and More.
 - Fixed Cast route-button startup and chooser crashes by using an opaque AppCompat host theme and a FragmentActivity host.
+- Fixed the standard Cast dialog's Stop casting action to terminate receiver playback instead of only disconnecting the phone.
+- Added bounded Cast startup recovery, receiver status refresh, visible connection errors, and regression coverage for delayed and stale callbacks; retained remote controls through rebuffering and avoided duplicate Cast controllers after activity recreation.
 - Restored the persisted Queue and its last selected song on app launch, opening Now Playing when playable queue items remain and Home otherwise.
 - Reconciled playlist enqueue operations against the complete active queue, persisted Home playback queues, and recovered Media3 controller connections after failures or disconnections.
 - Replaced full-library Room observation and ViewModel projection with Paging 3-backed SQL filtering, a 500-song cache cap, complete Room facet aggregation, targeted playlist lookups, and composite library indexes.

@@ -425,15 +425,9 @@ class HomeViewModel(
                 )
             }
             .combine(remoteStreamState) { state, remoteState ->
-                val currentSong = state.nowPlayingSong
-                val ownsPlayback =
-                    currentSong != null &&
-                            remoteState.requestedSongId == currentSong.id &&
-                            remoteState.requestedUri == currentSong.uri &&
-                            remoteState.status in
-                            setOf(RemoteStreamStatus.Playing, RemoteStreamStatus.Paused)
+                val ownsPlayback = remoteHandoffCoordinator.ownsPlayback(remoteState, state.nowPlayingSong)
                 state.copy(
-                    isPlaying = if (ownsPlayback) remoteState.status == RemoteStreamStatus.Playing else state.isPlaying,
+                    isPlaying = if (ownsPlayback) remoteState.status != RemoteStreamStatus.Paused else state.isPlaying,
                     remoteStreamState = remoteState
                 )
             }
@@ -699,7 +693,7 @@ class HomeViewModel(
         val remoteState = remoteStreamState.value
         if (remoteStateMatchesCurrentSong(remoteState)) {
             runCatching {
-                if (remoteState.status == RemoteStreamStatus.Playing) {
+                if (remoteState.status != RemoteStreamStatus.Paused) {
                     remoteStreamController?.pause()
                 } else {
                     remoteStreamController?.play()
@@ -867,9 +861,7 @@ class HomeViewModel(
     }
 
     private fun remoteStateMatchesCurrentSong(state: RemoteStreamState): Boolean {
-        if (state.status !in setOf(RemoteStreamStatus.Playing, RemoteStreamStatus.Paused)) return false
-        val song = playbackSongsById.value[nowPlayingSongId.value] ?: return false
-        return state.requestedSongId == song.id && state.requestedUri == song.uri
+        return remoteHandoffCoordinator.ownsPlayback(state, playbackSongsById.value[nowPlayingSongId.value])
     }
 
     fun deletePlaylist(playlist: M3uPlaylist) {
@@ -1406,7 +1398,7 @@ class HomeViewModelFactory(
     private val libraryPreferences: LibraryPreferences? = null,
     private val carModePreferences: CarModePreferences? = null,
     private val playbackPreferences: PlaybackPreferences? = null,
-    private val remoteStreamController: RemoteStreamController? = null
+    private val createRemoteStreamController: () -> RemoteStreamController? = { null }
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1432,7 +1424,7 @@ class HomeViewModelFactory(
             libraryPreferences,
             carModePreferences,
             playbackPreferences,
-            remoteStreamController
+            createRemoteStreamController()
         ) as
                 T
     }

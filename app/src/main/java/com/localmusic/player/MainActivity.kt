@@ -100,6 +100,7 @@ class MainActivity : FragmentActivity() {
                 }
             )
         val artworkCache = ArtworkDiskCache(filesDir)
+        val castApplicationContext = applicationContext
         val factory =
             HomeViewModelFactory(
                 observeLibraryPage = ObserveLibraryPageUseCase(repository),
@@ -152,7 +153,7 @@ class MainActivity : FragmentActivity() {
                     PlaybackPreferences(
                         getSharedPreferences("local-music-playback", MODE_PRIVATE)
                     ),
-                remoteStreamController = GoogleCastRemoteStreamController(applicationContext)
+                createRemoteStreamController = { GoogleCastRemoteStreamController(castApplicationContext) }
             )
 
         setContent {

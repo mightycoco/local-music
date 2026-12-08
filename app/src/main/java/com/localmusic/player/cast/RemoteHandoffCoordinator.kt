@@ -8,7 +8,7 @@ internal class RemoteHandoffCoordinator {
     private var pausedRequest: Pair<String?, String?>? = null
 
     fun shouldPauseLocal(state: RemoteStreamState, currentSong: Song?): Boolean {
-        if (state.status == RemoteStreamStatus.Unavailable) {
+        if (state.status == RemoteStreamStatus.Unavailable || state.status == RemoteStreamStatus.Connecting) {
             pausedRequest = null
             return false
         }
@@ -22,5 +22,19 @@ internal class RemoteHandoffCoordinator {
 
     fun markLocalPaused(state: RemoteStreamState) {
         pausedRequest = state.requestedSongId to state.requestedUri
+    }
+
+    fun ownsPlayback(state: RemoteStreamState, currentSong: Song?): Boolean {
+        if (currentSong == null ||
+            state.requestedSongId != currentSong.id || state.requestedUri != currentSong.uri
+        ) return false
+
+        return when (state.status) {
+            RemoteStreamStatus.Playing, RemoteStreamStatus.Paused -> true
+            // A receiver that buffers again still owns playback after a completed handoff.
+            RemoteStreamStatus.Buffering ->
+                pausedRequest == (state.requestedSongId to state.requestedUri)
+            else -> false
+        }
     }
 }

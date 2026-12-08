@@ -1,103 +1,78 @@
 package com.localmusic.player.cast
 
 import android.content.Context
-import android.net.Uri
-import com.google.android.gms.cast.MediaInfo
-import com.google.android.gms.cast.MediaLoadRequestData
-import com.google.android.gms.cast.MediaMetadata
-import com.google.android.gms.cast.MediaStatus
-import com.google.android.gms.cast.framework.CastContext
-import com.google.android.gms.cast.framework.CastSession
-import com.google.android.gms.cast.framework.SessionManagerListener
-import com.google.android.gms.cast.framework.media.RemoteMediaClient
-import com.google.android.gms.common.images.WebImage
-import com.localmusic.player.domain.model.RemoteStreamRoute
 import com.localmusic.player.domain.model.RemoteStreamState
 import com.localmusic.player.domain.model.RemoteStreamStatus
 import com.localmusic.player.domain.model.Song
 import com.localmusic.player.domain.model.SongSource
 import com.localmusic.player.domain.repository.RemoteStreamController
+import java.net.URI
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
-class GoogleCastRemoteStreamController(context: Context) : RemoteStreamController {
-    private val castContext = CastContext.getSharedInstance(context.applicationContext)
-    private val sessionManager = castContext.sessionManager
+class GoogleCastRemoteStreamController internal constructor(
+    private val connection: CastConnection,
+    dispatcher: CoroutineDispatcher
+) : RemoteStreamController {
+    constructor(context: Context) : this(
+        GoogleCastConnection(context.applicationContext),
+        Dispatchers.Main.immediate
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutableState = MutableStateFlow(RemoteStreamState())
     private var preparedSong: Song? = null
-    private var activeClient: RemoteMediaClient? = null
+    private var activeClient: CastMediaConnection? = null
     private var activeRequest: RemoteRequest? = null
+    private var loadJob: Job? = null
     private var requestGeneration = 0L
+    private var closed = false
 
     override val state: StateFlow<RemoteStreamState> = mutableState.asStateFlow()
 
-    private val mediaClientCallback =
-        object : RemoteMediaClient.Callback() {
-            override fun onStatusUpdated() {
-                updateFromMediaStatus()
-            }
-
-            override fun onMetadataUpdated() {
-                updateFromMediaStatus()
-            }
-        }
-
-    private val sessionListener =
-        object : SessionManagerListener<CastSession> {
-            override fun onSessionStarting(session: CastSession) {
-                updateConnecting(session)
-            }
-
-            override fun onSessionStarted(session: CastSession, sessionId: String) {
-                attachSession(session)
-            }
-
-            override fun onSessionStartFailed(session: CastSession, error: Int) {
-                failCurrentRequest("Could not connect to Cast device")
-            }
-
-            override fun onSessionEnding(session: CastSession) = Unit
-
-            override fun onSessionEnded(session: CastSession, error: Int) {
-                detachClient()
-                mutableState.value = RemoteStreamState()
-            }
-
-            override fun onSessionResuming(session: CastSession, sessionId: String) {
-                updateConnecting(session)
-            }
-
-            override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) {
-                attachSession(session)
-            }
-
-            override fun onSessionResumeFailed(session: CastSession, error: Int) {
-                failCurrentRequest("Could not reconnect to Cast device")
-            }
-
-            override fun onSessionSuspended(session: CastSession, reason: Int) {
-                detachClient()
-                mutableState.value = RemoteStreamState()
-            }
-        }
-
     init {
-        sessionManager.addSessionManagerListener(sessionListener, CastSession::class.java)
-        sessionManager.currentCastSession?.takeIf(CastSession::isConnected)?.let(::attachSession)
+        connection.listener = object : CastConnection.Listener {
+            override fun onConnecting() {
+                clearRequest()
+                preparedSong?.let { song ->
+                    mutableState.value = song.toState(RemoteStreamStatus.Connecting)
+                }
+            }
+
+            override fun onConnected() = loadPreparedSong()
+
+            override fun onEnding() = reset()
+
+            override fun onDisconnected() = reset()
+
+            override fun onConnectionFailed(message: String) {
+                clearRequest()
+                mutableState.value = preparedSong?.toState(RemoteStreamStatus.Error)
+                    ?.copy(errorMessage = message)
+                    ?: RemoteStreamState(status = RemoteStreamStatus.Error, errorMessage = message)
+            }
+        }
+        if (connection.connected) loadPreparedSong()
     }
 
     override fun prepare(song: Song?) {
+        if (closed) return
         val eligibleSong = song?.takeIf(::isCastEligible)
-        if (preparedSong?.id == eligibleSong?.id && preparedSong?.uri == eligibleSong?.uri) return
-
+        val unchanged = preparedSong?.id == eligibleSong?.id && preparedSong?.uri == eligibleSong?.uri
         preparedSong = eligibleSong
-        activeRequest = null
-        if (eligibleSong == null) {
-            mutableState.value = RemoteStreamState()
-            return
-        }
-        sessionManager.currentCastSession?.takeIf(CastSession::isConnected)?.let(::loadPreparedSong)
+        if (unchanged) return
+        reset()
+        if (eligibleSong != null && connection.connected) loadPreparedSong()
     }
 
     override fun play() {
@@ -109,125 +84,171 @@ class GoogleCastRemoteStreamController(context: Context) : RemoteStreamControlle
     }
 
     override fun stopAndDisconnect() {
-        activeClient?.stop()
-        sessionManager.endCurrentSession(true)
-        activeRequest = null
-        mutableState.value = RemoteStreamState()
+        // End the receiver application, rather than racing an asynchronous media STOP
+        // against immediate sender disconnection. The standard dialog uses the same policy.
+        reset()
+        connection.endSession()
     }
 
     override fun close() {
-        detachClient()
-        sessionManager.removeSessionManagerListener(sessionListener, CastSession::class.java)
+        closed = true
+        reset()
+        connection.listener = null
+        connection.close()
+        scope.cancel()
     }
 
-    private fun attachSession(session: CastSession) {
-        detachClient()
-        activeClient = session.remoteMediaClient?.also { it.registerCallback(mediaClientCallback) }
-        loadPreparedSong(session)
-    }
-
-    private fun loadPreparedSong(session: CastSession) {
+    private fun loadPreparedSong() {
+        if (closed || !connection.connected) return
         val song = preparedSong ?: return
-        val client = session.remoteMediaClient ?: return
-        if (activeClient !== client) {
-            detachClient()
-            activeClient = client.also { it.registerCallback(mediaClientCallback) }
-        }
-
-        val request = RemoteRequest(++requestGeneration, song.id, song.uri)
+        clearRequest()
+        val request = RemoteRequest(++requestGeneration, song)
         activeRequest = request
-        mutableState.value = request.toState(RemoteStreamStatus.Connecting, session.route())
-        client.load(
-            MediaLoadRequestData.Builder()
-                .setMediaInfo(song.toMediaInfo())
-                .setAutoplay(true)
-                .build()
-        ).setResultCallback { result ->
-            if (activeRequest != request) return@setResultCallback
-            if (!result.status.isSuccess) {
-                failCurrentRequest(result.status.statusMessage ?: "Cast device rejected the stream")
+        mutableState.value = song.toState(RemoteStreamStatus.Connecting)
+        loadJob = scope.launch(CoroutineExceptionHandler { _, _ ->
+            fail(request, "Could not communicate with Cast device. Stop casting and try again.")
+        }) {
+            // Some receivers finish connecting before their media channel is available.
+            var client = connection.media
+            var waited = 0L
+            while (client == null && waited < CLIENT_READY_TIMEOUT_MILLIS) {
+                delay(POLL_MILLIS)
+                if (!isCurrent(request)) return@launch
+                waited += POLL_MILLIS
+                client = connection.media
+            }
+            if (client == null) {
+                fail(request, "Cast device did not provide a media connection")
+                return@launch
+            }
+            val media = client
+            activeClient = media
+            media.onStatusUpdated = {
+                if (isCurrent(request) && activeClient === media) updateFromMediaStatus(request, media)
+            }
+            // Rejoining an already playing stream must not restart it.
+            if (media.snapshot.status in ACTIVE_STATUSES && media.snapshot.uri == song.uri) {
+                updateFromMediaStatus(request, media)
+                media.requestStatus()
+                if (mutableState.value.status in READY_STATUSES) return@launch
+            }
+            var shouldLoad = mutableState.value.status != RemoteStreamStatus.Buffering
+
+            for (attempt in 0..1) {
+                if (!isCurrent(request)) return@launch
+                var result: CastCommandResult? = null
+                var awaitingResult = true
+                if (shouldLoad) {
+                    media.load(song) { response ->
+                        if (isCurrent(request) && awaitingResult) result = response
+                    }
+                }
+                var elapsed = 0L
+                while (isCurrent(request) && elapsed < LOAD_TIMEOUT_MILLIS) {
+                    val status = mutableState.value.status
+                    if (status == RemoteStreamStatus.Playing || status == RemoteStreamStatus.Paused ||
+                        status == RemoteStreamStatus.Error
+                    ) {
+                        awaitingResult = false
+                        return@launch
+                    }
+                    val failure = result?.takeUnless { it.success }
+                    if (failure != null && status != RemoteStreamStatus.Buffering) break
+                    // An accepted LOAD is not proof of playback. Refresh status if the
+                    // receiver has not delivered its initial status notification.
+                    if (elapsed == STATUS_REFRESH_MILLIS) media.requestStatus()
+                    delay(POLL_MILLIS)
+                    elapsed += POLL_MILLIS
+                }
+                awaitingResult = false
+                if (!isCurrent(request)) return@launch
+                // Recheck at the deadline before considering another LOAD.
+                if (mutableState.value.status in READY_STATUSES) {
+                    return@launch
+                }
+                val failure = result?.takeUnless { it.success }
+                val buffering = mutableState.value.status == RemoteStreamStatus.Buffering
+                val retryable = !buffering && (failure?.retryable ?: true)
+                if (attempt == 1 || !retryable) {
+                    fail(request, failure?.message ?: "Cast device did not start the stream. Stop casting and try again.")
+                    return@launch
+                }
+                delay(RETRY_DELAY_MILLIS)
+                // A delayed status may arrive while backing off. Never restart it.
+                if (!isCurrent(request) || mutableState.value.status in READY_STATUSES ||
+                    mutableState.value.status == RemoteStreamStatus.Error
+                ) return@launch
+                shouldLoad = mutableState.value.status != RemoteStreamStatus.Buffering
             }
         }
     }
 
-    private fun updateFromMediaStatus() {
-        val request = activeRequest ?: return
-        val client = activeClient ?: return
-        if (client.mediaInfo?.contentId != request.uri) return
-
-        val status =
-            when (client.playerState) {
-                MediaStatus.PLAYER_STATE_BUFFERING -> RemoteStreamStatus.Buffering
-                MediaStatus.PLAYER_STATE_PLAYING -> RemoteStreamStatus.Playing
-                MediaStatus.PLAYER_STATE_PAUSED -> RemoteStreamStatus.Paused
-                MediaStatus.PLAYER_STATE_IDLE -> {
-                    if (client.idleReason == MediaStatus.IDLE_REASON_ERROR) {
-                        failCurrentRequest("Cast device could not play the stream")
-                    }
-                    return
-                }
-                else -> return
+    private fun updateFromMediaStatus(request: RemoteRequest, client: CastMediaConnection) {
+        val snapshot = client.snapshot
+        // A terminal IDLE status may omit mediaInfo after a remote stop.
+        if (snapshot.status == RemoteStreamStatus.Unavailable && snapshot.uri == null &&
+            mutableState.value.status in ACTIVE_STATUSES
+        ) {
+            reset()
+            return
+        }
+        if (snapshot.uri != request.song.uri) return
+        when (snapshot.status) {
+            RemoteStreamStatus.Playing, RemoteStreamStatus.Paused, RemoteStreamStatus.Buffering ->
+                mutableState.value = request.song.toState(snapshot.status)
+            RemoteStreamStatus.Error ->
+                fail(request, snapshot.errorMessage ?: "Cast device could not play the stream")
+            RemoteStreamStatus.Unavailable -> {
+                // IDLE after playback (including a stop from Google Home) must not leave
+                // the app showing Playing. Initial IDLE before LOAD is normal.
+                if (mutableState.value.status in ACTIVE_STATUSES) reset()
             }
-        mutableState.value = request.toState(status, sessionManager.currentCastSession?.route())
+            else -> Unit
+        }
     }
 
-    private fun updateConnecting(session: CastSession) {
-        val song = preparedSong ?: return
-        mutableState.value =
-            RemoteStreamState(
-                status = RemoteStreamStatus.Connecting,
-                route = session.route(),
-                requestedSongId = song.id,
-                requestedUri = song.uri
-            )
+    private fun isCurrent(request: RemoteRequest): Boolean =
+        !closed && activeRequest == request && connection.connected
+
+    private fun fail(request: RemoteRequest, message: String) {
+        if (isCurrent(request)) {
+            mutableState.value = request.song.toState(RemoteStreamStatus.Error).copy(errorMessage = message)
+        }
     }
 
-    private fun failCurrentRequest(message: String) {
-        val request = activeRequest
-        mutableState.value =
-            RemoteStreamState(
-                status = RemoteStreamStatus.Error,
-                route = sessionManager.currentCastSession?.route(),
-                requestedSongId = request?.songId,
-                requestedUri = request?.uri,
-                errorMessage = message
-            )
-    }
-
-    private fun detachClient() {
-        activeClient?.unregisterCallback(mediaClientCallback)
+    private fun clearRequest() {
+        activeRequest = null
+        loadJob?.cancel()
+        loadJob = null
+        activeClient?.onStatusUpdated = null
         activeClient = null
     }
-}
 
-private data class RemoteRequest(val generation: Long, val songId: String, val uri: String) {
-    fun toState(status: RemoteStreamStatus, route: RemoteStreamRoute?) =
-        RemoteStreamState(
-            status = status,
-            route = route,
-            requestedSongId = songId,
-            requestedUri = uri
-        )
-}
-
-private fun CastSession.route(): RemoteStreamRoute? =
-    castDevice?.let { device ->
-        RemoteStreamRoute(id = device.deviceId, name = device.friendlyName ?: "Cast device")
+    private fun reset() {
+        clearRequest()
+        mutableState.value = RemoteStreamState()
     }
 
-private fun isCastEligible(song: Song): Boolean =
-    song.source == SongSource.STREAM && Uri.parse(song.uri).scheme?.lowercase() in setOf("http", "https")
+    private fun Song.toState(status: RemoteStreamStatus) = RemoteStreamState(
+        status = status,
+        route = connection.route,
+        requestedSongId = id,
+        requestedUri = uri
+    )
 
-private fun Song.toMediaInfo(): MediaInfo {
-    val metadata =
-        MediaMetadata(MediaMetadata.MEDIA_TYPE_MUSIC_TRACK).apply {
-            putString(MediaMetadata.KEY_TITLE, title)
-            putString(MediaMetadata.KEY_ARTIST, artist)
-            artworkUri?.let { artwork -> addImage(WebImage(Uri.parse(artwork))) }
-        }
-    return MediaInfo.Builder(uri)
-        .setStreamType(MediaInfo.STREAM_TYPE_LIVE)
-        .setContentType(mimeType.ifBlank { "audio/mpeg" })
-        .setMetadata(metadata)
-        .build()
+    private data class RemoteRequest(val generation: Long, val song: Song)
+
+    private companion object {
+        const val POLL_MILLIS = 250L
+        const val CLIENT_READY_TIMEOUT_MILLIS = 5_000L
+        const val STATUS_REFRESH_MILLIS = 5_000L
+        const val LOAD_TIMEOUT_MILLIS = 20_000L
+        const val RETRY_DELAY_MILLIS = 1_000L
+        val READY_STATUSES = setOf(RemoteStreamStatus.Playing, RemoteStreamStatus.Paused)
+        val ACTIVE_STATUSES = setOf(RemoteStreamStatus.Playing, RemoteStreamStatus.Paused, RemoteStreamStatus.Buffering)
+    }
 }
+
+private fun isCastEligible(song: Song): Boolean =
+    song.source == SongSource.STREAM &&
+        runCatching { URI(song.uri).scheme?.lowercase() in setOf("http", "https") }.getOrDefault(false)

@@ -41,6 +41,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +59,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.localmusic.player.domain.model.Song
 import com.localmusic.player.domain.model.SongSource
+import com.localmusic.player.domain.model.RemoteStreamState
+import com.localmusic.player.domain.model.RemoteStreamStatus
 import com.localmusic.player.playlist.M3uPlaylist
 import com.localmusic.player.domain.repository.RepeatMode
 
@@ -124,7 +127,8 @@ internal fun NowPlayingContent(
                 isVisualizerPreferred = uiState.isVisualizerPreferred,
                 elapsedMillis = elapsedMillis,
                 remainingMillis = remainingMillis,
-                isPreviousCoverTransition = isPreviousCoverTransition
+                isPreviousCoverTransition = isPreviousCoverTransition,
+                remoteStreamState = uiState.remoteStreamState
             )
         val layoutActions =
             NowPlayingLayoutActions(
@@ -294,7 +298,8 @@ private data class NowPlayingLayoutState(
     val isVisualizerPreferred: Boolean,
     val elapsedMillis: Long,
     val remainingMillis: Long,
-    val isPreviousCoverTransition: Boolean
+    val isPreviousCoverTransition: Boolean,
+    val remoteStreamState: RemoteStreamState
 )
 
 @Immutable
@@ -419,6 +424,7 @@ private fun NowPlayingPlaybackControls(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        CastPlaybackStatus(state.remoteStreamState)
         PlaybackControls(
             playbackProgress = state.playbackProgress,
             isPlaying = state.isPlaying,
@@ -435,6 +441,33 @@ private fun NowPlayingPlaybackControls(
                 actions.setPreviousCoverTransition(false)
                 actions.playback.next()
             }
+        )
+    }
+}
+
+@Composable
+private fun CastPlaybackStatus(state: RemoteStreamState) {
+    val status = when (state.status) {
+        RemoteStreamStatus.Unavailable -> return
+        RemoteStreamStatus.Connecting -> "Connecting…"
+        RemoteStreamStatus.Buffering -> "Buffering…"
+        RemoteStreamStatus.Playing -> "Casting"
+        RemoteStreamStatus.Paused -> "Cast paused"
+        RemoteStreamStatus.Error -> state.errorMessage ?: "Could not cast this stream"
+    }
+    Surface(
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        shape = MaterialTheme.shapes.small
+    ) {
+        Text(
+            text = listOfNotNull(state.route?.name, status).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (state.status == RemoteStreamStatus.Error) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         )
     }
 }

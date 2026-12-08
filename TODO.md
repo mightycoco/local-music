@@ -77,6 +77,9 @@
 	- [x] Configure the Default Media Receiver and show the standard Cast chooser only for eligible Now Playing streams.
 	- [ ] Validate Citation Oasis discovery and receiver-side playback with a known HTTPS MP3 and a saved app stream.
 	- [x] Add remote stream state, URI load orchestration, confirmed-playing local pause, and remote play/pause controls.
+	- [x] Make the standard Cast dialog stop receiver playback, bound startup retries, and display connection status/errors.
+	- [x] Add fake-connection JVM coverage for startup, retry, stop/disconnect cancellation, and stale callbacks.
+	- [ ] On Citation Oasis, verify repeated first-selection starts, Stop casting silencing the speaker, rotation, background/reconnect, and stop during connection; record any remaining `LocalMusicCast` log codes.
 	- [ ] Add a dedicated remote stop/disconnect action and remote-owned control states to Now Playing.
 	- [ ] Add focused state-machine, ViewModel, and Now Playing UI tests.
 
