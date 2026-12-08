@@ -8,6 +8,7 @@
 - [x] Add Room metadata schema foundation.
 - [x] Add initial domain use case test.
 - [x] Support clone-local Git configuration for local signing and environment-backed tagged-CI release bundles.
+- [x] Add a manual minor/major GitHub release workflow that commits app versions, builds a signed APK, and publishes a version tag with a Release asset.
 
 ## Next Feature Slice
 

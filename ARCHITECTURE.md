@@ -29,6 +29,10 @@ flowchart LR
 - Media3 is reserved for playback and metadata compatibility instead of custom decoder logic.
 - Dependency injection starts with explicit factories. A DI library can be added only when constructor wiring becomes repetitive enough to justify the dependency.
 
+## Release Automation
+
+`release.yml` provides manual minor/major releases from current `main`. A tested Node helper updates the literal Android version name and monotonically increases the version code in `app/build.gradle.kts`. The workflow commits only that file, builds and tests with the existing signing wrapper, verifies APK metadata, then pushes the built commit and annotated version tag atomically. A separate publication job downloads the saved APK and publishes a GitHub Release only after its asset upload completes. A fixed concurrency group, main-head check, tag collision check, and per-run commit trailer prevent overlapping releases, stale builds, and unintended repeat version bumps. GitHub's automatic token supplies job-scoped write permission; signing credentials remain in repository secrets.
+
 ## Implemented Feature Slices
 
 MediaStore scanning is implemented behind `MusicRepository`, sorted by `MediaStore.DATE_ADDED` for the default recently added view. SAF folder scanning is a separate data source merged through `CompositeMusicScanner`, then normalized by the shared duplicate detection pipeline before Room persistence.

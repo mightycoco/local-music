@@ -2,6 +2,8 @@
 
 ## 0.1.0 - Unreleased
 
+- Added a manual GitHub release workflow with minor/major version selection, committed Android version updates, signed APK artifacts, atomic version tagging, and GitHub Release publication.
+- Fixed tag-triggered CI to build the AAB it uploads alongside the signed APK.
 - Added clone-local release signing setup through `npm run configure:signing`, while preserving environment-backed signing for tagged CI releases.
 - Fixed the VS Code release APK and AAB tasks to load clone-local signing credentials through the release-build wrapper.
 - Updated the app to compile and target Android API 36, with a new Play Store version code.

@@ -105,6 +105,24 @@ GitHub Actions continues to use `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PAS
 
 Keep the keystore and passwords private and backed up; they are required for app updates. Use this key as the upload key when enabling Google Play App Signing.
 
+## Publish a GitHub Release
+
+Once `.github/workflows/release.yml` and its helper scripts are on `main`, open **Actions → Release Android APK → Run workflow** in GitHub. Select the **main** branch and choose **minor** or **major**. The workflow checks out the current remote `main` when it starts. For the current version `0.1.0`, minor produces `0.2.0` and major produces `1.0.0`; both increment Android's `versionCode` by one and reset the patch number to zero.
+
+The workflow requires the same four repository secrets already used by signed CI builds: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Its jobs request `contents: write` on the automatic `GITHUB_TOKEN` to push the version commit/tag and create the Release. No personal token is needed with the current unprotected `main`; any future branch or tag rules must allow this workflow's writes.
+
+The workflow commits the two version changes locally, runs the version-helper and Android unit tests, builds a signed release APK, checks its version metadata, and saves a 30-day Actions artifact. It then atomically pushes the version commit to `main` and creates an annotated `vX.Y.Z` tag. A separate publication job attaches `local-music-vX.Y.Z.apk` to a draft GitHub Release and publishes it as the latest release after upload succeeds. APKs are Release assets associated with a tag; Git tags themselves do not store assets. The release remains available independently of Actions artifact retention. This workflow publishes the APK only; the existing tag-triggered CI still builds APK and AAB when a tag is pushed manually.
+
+If the build fails, no version change or tag is pushed. If `main` changes during the build, the workflow stops instead of publishing an APK from an outdated checkout; start a new run to include current `main`. Release runs are serialized, and existing tags are never overwritten. Pushes using `GITHUB_TOKEN` do not trigger another CI run, so this workflow performs its own tests and build.
+
+If **Publish GitHub Release** fails after the commit/tag were pushed, use **Re-run failed jobs** to retry publication using the saved APK. Do not use **Re-run all jobs**: the build job detects its `Release-Run` commit trailer and refuses to bump again. If cancellation occurs immediately after pushing but before the build job completes, or the artifact has expired, recover the existing tag explicitly: use its saved APK artifact (or rebuild that exact tag with the same signing key), then create/edit its GitHub Release and attach the APK. Never move the tag to a different commit or start a new release merely to repair its upload.
+
+Test the version helper locally without changing the app version:
+
+```sh
+node --test scripts/release-version.test.mjs
+```
+
 ## Development Notes
 
 - Local files remain the primary library. Online radio streams may be played locally and handed to compatible Google Cast devices; local files are not exposed or served over the LAN.
