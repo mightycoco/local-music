@@ -110,15 +110,27 @@ If the build fails, no version change or tag is pushed. If `main` changes during
 
 If **Publish GitHub Release** fails after the commit/tag were pushed, use **Re-run failed jobs** to retry publication using the saved APK. Do not use **Re-run all jobs**: the build job detects its `Release-Run` commit trailer and refuses to bump again. If cancellation occurs immediately after pushing but before the build job completes, or the artifact has expired, recover the existing tag explicitly: use its saved APK artifact (or rebuild that exact tag with the same signing key), then create/edit its GitHub Release and attach the APK. Never move the tag to a different commit or start a new release merely to repair its upload.
 
+If publication failed with only `Process completed with exit code 1`, check the build annotations for `Skip output 'artifact' since it may contain secret.` Earlier workflow versions passed the artifact name between jobs; GitHub could suppress that output when it matched a signing secret. The download action then downloaded all artifacts into named subdirectories, leaving the expected APK path empty. The workflow now passes the upload's numeric artifact ID, rejects missing outputs before downloading, and extracts the selected artifact directly into `dist`.
+
+Re-running an old run uses its original workflow revision, so pushing a workflow fix does not repair that run. To finish an affected release without another version bump:
+
+1. Open the original release run's summary and download its `local-music-vX.Y.Z-apk-attempt-N` artifact. Extract `local-music-vX.Y.Z.apk` from the ZIP.
+2. Open **Releases → Draft a new release** (or edit the existing draft). Select the **existing** `vX.Y.Z` tag and generate release notes.
+3. Attach the extracted APK, verify its versioned filename, and publish. Select **Set as the latest release** only if this is still the newest version; leave existing published releases unchanged.
+
+For the affected `v0.2.0` release, the saved artifact is `local-music-v0.2.0-apk-attempt-1` in [run 48040454524](https://github.com/mightycoco/local-music/actions/runs/48040454524). Its retention ends on January 7, 2027. Use that run's APK to preserve the existing tag's build.
+
 Test the release helpers locally without changing the app version or changelog:
 
 ```sh
-node --test scripts/release-version.test.mjs scripts/release-changelog.test.mjs scripts/signing-input.test.mjs
+node --test scripts/*.test.mjs
 ```
 
 ## Build Dependency Review
 
 GitHub Actions references are pinned to reviewed commit SHAs and the Gradle wrapper checks its distribution SHA-256. Dependabot proposes weekly Actions and Gradle updates. Gradle dependency verification metadata pins resolved artifacts; review checksum changes alongside any dependency update, including both app flavors, their tests, and the benchmark module. Regenerate metadata only for an intentional dependency change, then rerun the normal build with verification enabled. Do not disable verification to bypass an unexpected mismatch.
+
+When updating verification metadata, validate with refreshed dependency resolution: `./gradlew testGithubDebugUnitTest testPlayDebugUnitTest assembleGithubDebug --dependency-verification strict --refresh-dependencies` (use `gradlew.bat` on Windows). A warm cache can hide missing metadata checksums that a fresh CI runner needs. If verification reports an omitted artifact, compare it with the upstream repository's published checksum and add only the verified entry; keep existing checksums and strict verification intact.
 
 ## Development Notes
 

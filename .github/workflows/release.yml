@@ -32,7 +32,8 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
       commit: ${{ steps.commit.outputs.sha }}
-      artifact: ${{ steps.apk.outputs.artifact }}
+      # Names can match signing secrets and be suppressed as job outputs.
+      artifact_id: ${{ steps.upload_apk.outputs.artifact-id }}
 
     steps:
       - name: Require main workflow
@@ -74,8 +75,8 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Test version and changelog updates
-        run: node --test scripts/release-version.test.mjs scripts/release-changelog.test.mjs scripts/signing-input.test.mjs
+      - name: Test release helpers
+        run: node --test scripts/*.test.mjs
 
       - name: Increase app version
         id: version
@@ -125,7 +126,6 @@ jobs:
         run: npm run build:aab -- assembleGithubRelease
 
       - name: Verify APK version and prepare artifact
-        id: apk
         shell: bash
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
@@ -143,12 +143,12 @@ jobs:
           test -s app/build/outputs/apk/github/release/app-github-release.apk
           mkdir -p dist
           cp app/build/outputs/apk/github/release/app-github-release.apk "dist/local-music-$RELEASE_TAG.apk"
-          echo "artifact=local-music-$RELEASE_TAG-apk-attempt-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK artifact
+        id: upload_apk
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ${{ steps.apk.outputs.artifact }}
+          name: local-music-${{ steps.version.outputs.tag }}-apk-attempt-${{ github.run_attempt }}
           path: dist/*.apk
           if-no-files-found: error
           compression-level: 0
@@ -178,11 +178,30 @@ jobs:
       contents: write
 
     steps:
+      - name: Validate release artifact
+        shell: bash
+        env:
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+          RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          if [[ ! "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Missing or invalid APK artifact ID. Check the build job for skipped outputs; refusing to download all artifacts."
+            exit 1
+          fi
+          if [[ ! "$RELEASE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || "$RELEASE_TAG" != "v$RELEASE_VERSION" || ! "$RELEASE_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Missing or invalid release metadata. Check the build job outputs before retrying publication."
+            exit 1
+          fi
+
       - name: Download tested APK
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: ${{ needs.build.outputs.artifact }}
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
           path: dist
+          # ID selection otherwise adds an artifact-name subdirectory.
+          merge-multiple: true
 
       - name: Verify release tag
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -205,7 +224,13 @@ jobs:
             exit 1
           fi
           apk="dist/local-music-$RELEASE_TAG.apk"
-          test -s "$apk"
+          if [[ ! -f "$apk" || ! -s "$apk" ]]; then
+            echo "::error::Expected a non-empty APK at $apk. Downloaded files:"
+            if [[ -d dist ]]; then
+              find dist -maxdepth 3 -type f -print
+            fi
+            exit 1
+          fi
           if gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft > release-is-draft.txt; then
             if [[ "$(cat release-is-draft.txt)" != "true" ]]; then
               asset_name=$(basename "$apk")
