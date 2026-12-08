@@ -74,8 +74,8 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Test version updates
-        run: node --test scripts/release-version.test.mjs
+      - name: Test version and changelog updates
+        run: node --test scripts/release-version.test.mjs scripts/release-changelog.test.mjs
 
       - name: Increase app version
         id: version
@@ -83,7 +83,13 @@ jobs:
           RELEASE_TYPE: ${{ inputs.release_type }}
         run: node scripts/release-version.mjs "$RELEASE_TYPE"
 
-      - name: Commit version update
+      - name: Add release changelog
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_TYPE: ${{ inputs.release_type }}
+        run: node scripts/release-changelog.mjs "$RELEASE_VERSION" "$RELEASE_TYPE"
+
+      - name: Commit version and changelog
         id: commit
         shell: bash
         env:
@@ -96,7 +102,7 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/build.gradle.kts
+          git add app/build.gradle.kts CHANGELOG.md
           git commit -m "Release $RELEASE_VERSION" -m "Release-Run: $GITHUB_RUN_ID"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "base=$(git rev-parse HEAD^)" >> "$GITHUB_OUTPUT"

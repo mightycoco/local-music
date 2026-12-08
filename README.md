@@ -111,16 +111,18 @@ Once `.github/workflows/release.yml` and its helper scripts are on `main`, open 
 
 The workflow requires the same four repository secrets already used by signed CI builds: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Its jobs request `contents: write` on the automatic `GITHUB_TOKEN` to push the version commit/tag and create the Release. No personal token is needed with the current unprotected `main`; any future branch or tag rules must allow this workflow's writes.
 
-The workflow commits the two version changes locally, runs the version-helper and Android unit tests, builds a signed release APK, checks its version metadata, and saves a 30-day Actions artifact. It then atomically pushes the version commit to `main` and creates an annotated `vX.Y.Z` tag. A separate publication job attaches `local-music-vX.Y.Z.apk` to a draft GitHub Release and publishes it as the latest release after upload succeeds. APKs are Release assets associated with a tag; Git tags themselves do not store assets. The release remains available independently of Actions artifact retention. This workflow publishes the APK only; the existing tag-triggered CI still builds APK and AAB when a tag is pushed manually.
+The workflow adds a section such as `## 0.2.0 (minor release)` to the top of `CHANGELOG.md`, below its title. It lists commit subjects and short hashes in chronological order since the previous stable `vX.Y.Z` tag on main's first-parent history, or all commits for the first release. Older changelog sections are preserved. The version changes and changelog are committed together before the build, so the tag contains the release's own history.
+
+The workflow runs the release-helper and Android unit tests, builds a signed release APK, checks its version metadata, and saves a 30-day Actions artifact. It then atomically pushes the version commit to `main` and creates an annotated `vX.Y.Z` tag. A separate publication job attaches `local-music-vX.Y.Z.apk` to a draft GitHub Release and publishes it as the latest release after upload succeeds. APKs are Release assets associated with a tag; Git tags themselves do not store assets. The release remains available independently of Actions artifact retention. This workflow publishes the APK only; the existing tag-triggered CI still builds APK and AAB when a tag is pushed manually.
 
 If the build fails, no version change or tag is pushed. If `main` changes during the build, the workflow stops instead of publishing an APK from an outdated checkout; start a new run to include current `main`. Release runs are serialized, and existing tags are never overwritten. Pushes using `GITHUB_TOKEN` do not trigger another CI run, so this workflow performs its own tests and build.
 
 If **Publish GitHub Release** fails after the commit/tag were pushed, use **Re-run failed jobs** to retry publication using the saved APK. Do not use **Re-run all jobs**: the build job detects its `Release-Run` commit trailer and refuses to bump again. If cancellation occurs immediately after pushing but before the build job completes, or the artifact has expired, recover the existing tag explicitly: use its saved APK artifact (or rebuild that exact tag with the same signing key), then create/edit its GitHub Release and attach the APK. Never move the tag to a different commit or start a new release merely to repair its upload.
 
-Test the version helper locally without changing the app version:
+Test the release helpers locally without changing the app version or changelog:
 
 ```sh
-node --test scripts/release-version.test.mjs
+node --test scripts/release-version.test.mjs scripts/release-changelog.test.mjs
 ```
 
 ## Development Notes

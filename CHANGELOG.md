@@ -2,6 +2,7 @@
 
 ## 0.1.0 - Unreleased
 
+- Extended the manual release workflow to prepend a minor/major changelog section listing the included commits and commit it with the app version update.
 - Added a manual GitHub release workflow with minor/major version selection, committed Android version updates, signed APK artifacts, atomic version tagging, and GitHub Release publication.
 - Fixed tag-triggered CI to build the AAB it uploads alongside the signed APK.
 - Added clone-local release signing setup through `npm run configure:signing`, while preserving environment-backed signing for tagged CI releases.
