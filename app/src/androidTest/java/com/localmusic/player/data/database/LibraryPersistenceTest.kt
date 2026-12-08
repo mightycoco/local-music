@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
+import androidx.paging.PagingSource
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -11,6 +12,12 @@ import com.localmusic.player.data.mediastore.MusicScanResult
 import com.localmusic.player.data.mediastore.MusicScanner
 import com.localmusic.player.data.repository.RoomMusicRepository
 import com.localmusic.player.domain.model.Song
+import com.localmusic.player.domain.model.SongSource
+import com.localmusic.player.domain.model.LibraryFacet
+import com.localmusic.player.domain.model.LibraryFilter
+import com.localmusic.player.domain.model.LibraryQuery
+import com.localmusic.player.domain.model.SortOrder
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -30,6 +37,65 @@ class LibraryPersistenceTest {
     }
 
     @After fun closeDatabase() = database.close()
+
+    @Test fun directSongReadsPreserveAllFieldsAndLegacySourceFallback() = runBlocking {
+        val dao = database.songDao()
+        val local = detailedSong("a-local", SongSource.LOCAL)
+        val stream = detailedSong("b-stream", SongSource.STREAM)
+            .copy(year = null, lastPlayedEpochMillis = null, artworkUri = null)
+        val legacy = detailedSong("c-legacy", SongSource.LOCAL)
+        val expected = listOf(local, stream, legacy)
+        dao.upsertAll(listOf(
+            local.toEntity().copy(scanGeneration = 19),
+            stream.toEntity().copy(scanGeneration = 20),
+            legacy.toEntity().copy(sourceType = "UNKNOWN_FUTURE_SOURCE", scanGeneration = 21)
+        ))
+
+        assertEquals(expected, dao.songsByIds(expected.map(Song::id)).sortedBy(Song::id))
+        assertEquals(expected, dao.songsByUris(expected.map(Song::uri)).sortedBy(Song::id))
+        assertEquals(expected.take(2), dao.exportBatch("", 2))
+        assertEquals(listOf(legacy), dao.exportBatch(stream.id, 2))
+
+        val source = dao.pageSongs(LibraryQuery(sortOrder = SortOrder.Name).toSqlQuery(includeWindow = false))
+        try {
+            val result = source.load(PagingSource.LoadParams.Refresh(
+                key = null, loadSize = 100, placeholdersEnabled = true
+            ))
+            assertTrue("Room paging failed: $result", result is PagingSource.LoadResult.Page)
+            val page = result as PagingSource.LoadResult.Page<Int, Song>
+            assertEquals(expected, page.data.sortedBy(Song::id))
+        } finally {
+            source.invalidate()
+        }
+    }
+
+    @Test fun streamUpsertReturnsProjectedSongsInInputOrderWithUserStatePreserved() = runBlocking {
+        val dao = database.songDao()
+        val existing = detailedSong("z-existing", SongSource.STREAM)
+        val added = detailedSong("a-new", SongSource.STREAM)
+        dao.upsertAll(listOf(existing.toEntity().copy(scanGeneration = 42)))
+        val incoming = existing.copy(
+            id = "replacement-id", title = "Updated stream", playCount = 0,
+            lastPlayedEpochMillis = null, isFavourite = false
+        )
+
+        val result = dao.upsertStreamStations(listOf(incoming.toEntity(), added.toEntity()))
+
+        assertEquals(listOf(existing.copy(title = incoming.title), added), result)
+        assertEquals(42L, dao.entitiesByIds(listOf(existing.id)).single().scanGeneration)
+        assertEquals(2, dao.allSongs().size)
+    }
+
+    @Test fun facetReadsReturnTheSharedModelWithoutCollapsingUnicodeNames() = runBlocking {
+        val dao = database.songDao()
+        dao.upsertAll(listOf(
+            detailedSong("one", SongSource.LOCAL).copy(artist = "Ärtist").toEntity(),
+            detailedSong("two", SongSource.LOCAL).copy(artist = "ärtist").toEntity(),
+            detailedSong("three", SongSource.LOCAL).copy(artist = "Ärtist").toEntity()
+        ))
+        val facets = dao.observeFacetCounts(LibraryQuery(filter = LibraryFilter.Artists).toFacetSqlQuery()).first()
+        assertEquals(setOf(LibraryFacet("Ärtist", 2), LibraryFacet("ärtist", 1)), facets.toSet())
+    }
 
     @Test fun reconciliationAndPlaybackHistoryUseActualDao() = runBlocking {
         val dao = database.songDao()
@@ -155,4 +221,14 @@ class LibraryPersistenceTest {
     private fun song(number: Int) = Song(id = "song-$number", fileName = "$number.mp3", title = "Song $number",
         artist = "Artist", album = "Album", durationMillis = 1000, dateAddedEpochSeconds = 1,
         folderName = "Music", uri = "content://music/$number", sizeBytes = 100).toEntity()
+
+    private fun detailedSong(id: String, source: SongSource) = Song(
+        id = id, fileName = "$id.flac", title = "Title $id", artist = "Ärtist", album = "Album",
+        genre = "Jazz", albumArtist = "Album artist", composer = "Composer", year = 1984,
+        comments = "Comments\nSecond line", description = "Description", durationMillis = 123_456,
+        dateAddedEpochSeconds = 456_789, folderName = "Folder", uri = "content://music/$id",
+        mimeType = "audio/flac", sizeBytes = 9_876_543, playCount = 12,
+        lastPlayedEpochMillis = 987_654_321, isFavourite = true, source = source,
+        artworkUri = "content://artwork/$id"
+    )
 }

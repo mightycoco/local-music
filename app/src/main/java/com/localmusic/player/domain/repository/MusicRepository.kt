@@ -9,8 +9,6 @@ import kotlinx.coroutines.flow.Flow
 
 /** Boundary for the common music library; UI never talks to storage or MediaStore directly. */
 interface MusicRepository {
-    fun observeLibrary(query: LibraryQuery): Flow<List<Song>>
-
     fun pageLibrary(query: LibraryQuery): Flow<PagingData<Song>>
 
     fun observeLibraryFacets(query: LibraryQuery): Flow<List<LibraryFacet>>

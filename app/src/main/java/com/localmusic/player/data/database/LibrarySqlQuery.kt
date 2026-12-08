@@ -35,7 +35,7 @@ internal fun LibraryQuery.toSqlQuery(includeWindow: Boolean = true): SupportSQLi
             ""
         }
     return SimpleSQLiteQuery(
-        "SELECT * FROM songs$whereClause ORDER BY $orderBy$windowClause",
+        "SELECT $SONG_READ_COLUMNS FROM songs$whereClause ORDER BY $orderBy$windowClause",
         arguments.toTypedArray()
     )
 }

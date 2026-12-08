@@ -2,7 +2,8 @@ package com.localmusic.player.data.repository
 
 import androidx.paging.PagingSource
 import androidx.sqlite.db.SupportSQLiteQuery
-import com.localmusic.player.data.database.LibraryFacetRow
+import com.localmusic.player.domain.model.LibraryFacet
+import com.localmusic.player.domain.model.SongSource
 import com.localmusic.player.data.database.SongDao
 import com.localmusic.player.data.database.SongEntity
 import com.localmusic.player.data.database.toEntity
@@ -65,7 +66,8 @@ class RoomMusicRepositoryTest {
         val stations = (1..1201).map { song(it).copy(id = "import-$it", sourceType = "STREAM") }
         val merged = dao.upsertStreamStations(stations)
         assertEquals(listOf(500, 500, 201), dao.uriQuerySizes)
-        assertEquals(old.id, merged.first().id)
+        assertEquals(listOf(500, 500, 201), dao.idQuerySizes)
+        assertEquals(listOf(old.id) + stations.drop(1).map(SongEntity::id), merged.map(Song::id))
         assertTrue(merged.first().isFavourite)
     }
 
@@ -144,23 +146,32 @@ class RoomMusicRepositoryTest {
         val uriQuerySizes = mutableListOf<Int>()
         val idQuerySizes = mutableListOf<Int>()
         var upsertCalls = 0
-        override fun observeSongs(query: SupportSQLiteQuery): Flow<List<SongEntity>> = error("Unused")
-        override fun pageSongs(query: SupportSQLiteQuery): PagingSource<Int, SongEntity> = error("Unused")
-        override fun observeFacetCounts(query: SupportSQLiteQuery): Flow<List<LibraryFacetRow>> = error("Unused")
+        override fun pageSongs(query: SupportSQLiteQuery): PagingSource<Int, Song> = error("Unused")
+        override fun observeFacetCounts(query: SupportSQLiteQuery): Flow<List<LibraryFacet>> = error("Unused")
         override suspend fun upsertAll(songs: List<SongEntity>) { upsertCalls++; songs.forEach { rows[it.id] = it } }
         override suspend fun allSongs() = rows.values.toList()
-        override suspend fun exportBatch(afterId: String, limit: Int) = rows.values.filter { it.id > afterId }.sortedBy { it.id }.take(limit)
+        override suspend fun exportBatch(afterId: String, limit: Int) =
+            rows.values.filter { it.id > afterId }.sortedBy { it.id }.take(limit).map(::readSong)
         override suspend fun localSongIds() = rows.values.filter { it.sourceType == "LOCAL" }.map { it.id }
         override suspend fun deleteLocalIds(ids: List<String>) { ids.forEach(rows::remove) }
-        override suspend fun deleteBeforeGeneration(generation: Long) = error("Legacy reconciliation must not be used")
-        override suspend fun songsByUris(uris: List<String>): List<SongEntity> {
+        override suspend fun songsByUris(uris: List<String>): List<Song> = entitiesByUris(uris).map(::readSong)
+        override suspend fun songsByIds(ids: List<String>): List<Song> = entitiesByIds(ids).map(::readSong)
+        override suspend fun entitiesByUris(uris: List<String>): List<SongEntity> {
             require(uris.size <= 500); uriQuerySizes += uris.size
             return rows.values.filter { it.uri in uris }
         }
-        override suspend fun songsByIds(ids: List<String>): List<SongEntity> {
+        override suspend fun entitiesByIds(ids: List<String>): List<SongEntity> {
             require(ids.size <= 500); idQuerySizes += ids.size
             return rows.values.filter { it.id in ids }
         }
+        // The real generated Room projection is covered by LibraryPersistenceTest.
+        private fun readSong(row: SongEntity) = Song(
+            id = row.id, fileName = row.fileName, title = row.title, artist = row.artist, album = row.album,
+            durationMillis = row.durationMillis, dateAddedEpochSeconds = row.dateAddedEpochSeconds,
+            folderName = row.folderName, uri = row.uri, sizeBytes = row.sizeBytes,
+            playCount = row.playCount, lastPlayedEpochMillis = row.lastPlayedEpochMillis,
+            isFavourite = row.isFavourite, source = SongSource.valueOf(row.sourceType)
+        )
         override suspend fun deleteAll() { rows.clear() }
         override suspend fun setFavourite(songId: String, isFavourite: Boolean) = error("Unused")
         override suspend fun recordPlayback(songId: String, playedAtEpochMillis: Long) = error("Unused")

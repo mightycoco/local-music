@@ -4,22 +4,23 @@ import androidx.room.Dao
 import androidx.room.Query
 import androidx.room.RawQuery
 import androidx.room.Transaction
+import androidx.room.TypeConverters
 import androidx.room.Upsert
 import androidx.paging.PagingSource
 import androidx.sqlite.db.SupportSQLiteQuery
+import com.localmusic.player.domain.model.LibraryFacet
+import com.localmusic.player.domain.model.Song
 import kotlinx.coroutines.flow.Flow
 
 /** Room access object for cached local song metadata. */
 @Dao
+@TypeConverters(SongSourceConverter::class)
 interface SongDao {
     @RawQuery(observedEntities = [SongEntity::class])
-    fun observeSongs(query: SupportSQLiteQuery): Flow<List<SongEntity>>
+    fun pageSongs(query: SupportSQLiteQuery): PagingSource<Int, Song>
 
     @RawQuery(observedEntities = [SongEntity::class])
-    fun pageSongs(query: SupportSQLiteQuery): PagingSource<Int, SongEntity>
-
-    @RawQuery(observedEntities = [SongEntity::class])
-    fun observeFacetCounts(query: SupportSQLiteQuery): Flow<List<LibraryFacetRow>>
+    fun observeFacetCounts(query: SupportSQLiteQuery): Flow<List<LibraryFacet>>
 
     @Upsert
     suspend fun upsertAll(songs: List<SongEntity>)
@@ -27,8 +28,8 @@ interface SongDao {
     @Query("SELECT * FROM songs")
     suspend fun allSongs(): List<SongEntity>
 
-    @Query("SELECT * FROM songs WHERE id > :afterId ORDER BY id LIMIT :limit")
-    suspend fun exportBatch(afterId: String, limit: Int): List<SongEntity>
+    @Query("SELECT " + SONG_READ_COLUMNS + " FROM songs WHERE id > :afterId ORDER BY id LIMIT :limit")
+    suspend fun exportBatch(afterId: String, limit: Int): List<Song>
 
     @Query("SELECT id FROM songs WHERE sourceType = 'LOCAL'")
     suspend fun localSongIds(): List<String>
@@ -39,19 +40,23 @@ interface SongDao {
     @Query("UPDATE songs SET playCount = playCount + 1, lastPlayedEpochMillis = :playedAtEpochMillis WHERE id = :songId")
     suspend fun recordPlayback(songId: String, playedAtEpochMillis: Long)
 
-    @Query("DELETE FROM songs WHERE sourceType = 'LOCAL' AND scanGeneration != :generation")
-    suspend fun deleteBeforeGeneration(generation: Long)
+    @Query("SELECT " + SONG_READ_COLUMNS + " FROM songs WHERE uri IN (:uris)")
+    suspend fun songsByUris(uris: List<String>): List<Song>
 
+    @Query("SELECT " + SONG_READ_COLUMNS + " FROM songs WHERE id IN (:ids)")
+    suspend fun songsByIds(ids: List<String>): List<Song>
+
+    // Reconciliation needs persistence-only fields such as scanGeneration.
     @Query("SELECT * FROM songs WHERE uri IN (:uris)")
-    suspend fun songsByUris(uris: List<String>): List<SongEntity>
+    suspend fun entitiesByUris(uris: List<String>): List<SongEntity>
 
     @Query("SELECT * FROM songs WHERE id IN (:ids)")
-    suspend fun songsByIds(ids: List<String>): List<SongEntity>
+    suspend fun entitiesByIds(ids: List<String>): List<SongEntity>
 
     @Transaction
-    suspend fun upsertStreamStations(stations: List<SongEntity>): List<SongEntity> {
+    suspend fun upsertStreamStations(stations: List<SongEntity>): List<Song> {
         val existingByUri = stations.map(SongEntity::uri).distinct().chunked(SQL_BATCH_SIZE)
-            .flatMap { songsByUris(it) }.associateBy(SongEntity::uri)
+            .flatMap { entitiesByUris(it) }.associateBy(SongEntity::uri)
         val merged = stations.map { station ->
             existingByUri[station.uri]?.let { existing ->
                 station.copy(
@@ -64,7 +69,11 @@ interface SongDao {
             } ?: station
         }
         merged.chunked(SQL_BATCH_SIZE).forEach { upsertAll(it) }
-        return merged
+        return merged.chunked(SQL_BATCH_SIZE).flatMap { batch ->
+            val persisted = songsByIds(batch.map(SongEntity::id)).associateBy(Song::id)
+            // SQL IN queries do not promise input order; callers expect station order.
+            batch.map { persisted.getValue(it.id) }
+        }
     }
 
     @Query("UPDATE songs SET title = :title, artist = :artist WHERE id = :songId AND sourceType = 'STREAM'")
@@ -84,7 +93,7 @@ interface SongDao {
     ) {
         val missingIds = if (deleteMissing) localSongIds().toMutableSet() else null
         songs.chunked(SQL_BATCH_SIZE).forEach { batch ->
-            val retainedById = songsByIds(batch.map(SongEntity::id)).associateBy(SongEntity::id)
+            val retainedById = entitiesByIds(batch.map(SongEntity::id)).associateBy(SongEntity::id)
             val changed = batch.mapNotNull { scanned ->
                 missingIds?.remove(scanned.id)
                 val retained = retainedById[scanned.id]
@@ -105,5 +114,3 @@ interface SongDao {
 }
 
 internal const val SQL_BATCH_SIZE = 500
-
-data class LibraryFacetRow(val value: String, val songCount: Int)

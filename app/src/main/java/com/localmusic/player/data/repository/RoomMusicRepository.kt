@@ -3,13 +3,11 @@ package com.localmusic.player.data.repository
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
-import androidx.paging.map
 import com.localmusic.player.data.database.SongDao
 import com.localmusic.player.data.database.SongEntity
 import com.localmusic.player.data.database.SQL_BATCH_SIZE
 import com.localmusic.player.data.database.toSqlQuery
 import com.localmusic.player.data.database.toFacetSqlQuery
-import com.localmusic.player.data.database.toDomain
 import com.localmusic.player.data.database.toEntity
 import com.localmusic.player.data.mediastore.MusicScanner
 import com.localmusic.player.data.saf.SafFolderSourceStore
@@ -24,7 +22,6 @@ import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,9 +40,6 @@ class RoomMusicRepository(
     private val nowMillis: () -> Long = System::currentTimeMillis
 ) : MusicRepository {
     private val refreshMutex = Mutex()
-    override fun observeLibrary(query: LibraryQuery): Flow<List<Song>> =
-        songDao.observeSongs(query.toSqlQuery()).map { entities -> entities.map { it.toDomain() } }
-
     override fun pageLibrary(query: LibraryQuery): Flow<PagingData<Song>> =
         Pager(
             config =
@@ -57,21 +51,19 @@ class RoomMusicRepository(
                     enablePlaceholders = true
                 ),
             pagingSourceFactory = { songDao.pageSongs(query.toSqlQuery(includeWindow = false)) }
-        ).flow.map { pagingData -> pagingData.map(SongEntity::toDomain) }
+        ).flow
 
     override fun observeLibraryFacets(query: LibraryQuery): Flow<List<LibraryFacet>> =
-        songDao.observeFacetCounts(query.toFacetSqlQuery()).map { rows ->
-            rows.map { row -> LibraryFacet(value = row.value, songCount = row.songCount) }
-        }
+        songDao.observeFacetCounts(query.toFacetSqlQuery())
 
     override suspend fun songsByUris(uris: List<String>): List<Song> =
         withContext(ioDispatcher) {
-            uris.distinct().chunked(SQL_BATCH_SIZE).flatMap { songDao.songsByUris(it) }.map(SongEntity::toDomain)
+            uris.distinct().chunked(SQL_BATCH_SIZE).flatMap { songDao.songsByUris(it) }
         }
 
     override suspend fun songsByIds(ids: List<String>): List<Song> =
         withContext(ioDispatcher) {
-            ids.distinct().chunked(SQL_BATCH_SIZE).flatMap { songDao.songsByIds(it) }.map(SongEntity::toDomain)
+            ids.distinct().chunked(SQL_BATCH_SIZE).flatMap { songDao.songsByIds(it) }
         }
 
     override suspend fun forEachSongBatch(consume: suspend (List<Song>) -> Unit) = withContext(ioDispatcher) {
@@ -79,7 +71,7 @@ class RoomMusicRepository(
         while (true) {
             val batch = songDao.exportBatch(afterId, SQL_BATCH_SIZE)
             if (batch.isEmpty()) break
-            consume(batch.map(SongEntity::toDomain))
+            consume(batch)
             afterId = batch.last().id
         }
     }
@@ -161,7 +153,7 @@ class RoomMusicRepository(
                     artworkUri = station.artworkUri
                 )
             }
-            songDao.upsertStreamStations(entities).map(SongEntity::toDomain)
+            songDao.upsertStreamStations(entities)
         }
 
     override suspend fun updateStreamMetadata(songId: String, title: String, artist: String) =

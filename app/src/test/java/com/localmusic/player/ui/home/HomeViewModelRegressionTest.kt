@@ -128,7 +128,19 @@ class HomeViewModelRegressionTest {
         fixture.model.selectScreen(HomeScreenDestination.Home)
         advanceUntilIdle()
         assertEquals(loaded, fixture.model.uiState.value.songs)
-        assertEquals(loaded, fixture.model.uiState.value.librarySongs)
+    }
+
+    @Test fun automaticRefreshRunsOnceAndManualRefreshForcesRescan() = runTest(dispatcher) {
+        val repository = FakeRepository()
+        val fixture = fixture(repository = repository)
+        fixture.model.refreshLibraryOnce()
+        advanceUntilIdle()
+        fixture.model.refreshLibraryOnce()
+        advanceUntilIdle()
+        fixture.model.refreshLibrary()
+        advanceUntilIdle()
+
+        assertEquals(listOf(false, true), repository.refreshes)
     }
 
     @Test fun switchingFromArtistDetailsToAllSongsClearsTheFacetQuery() = runTest(dispatcher) {
@@ -175,24 +187,20 @@ class HomeViewModelRegressionTest {
         val preview = FakePreview()
         val model = HomeViewModel(
             library = LibraryDependencies(
-            observeLibraryPage = ObserveLibraryPageUseCase(repository),
-            getSongsByUris = GetSongsByUrisUseCase(repository),
-            exportMusicLibrary = ExportMusicLibraryUseCase(repository),
-            refreshMusicLibrary = RefreshMusicLibraryUseCase(repository),
-            addFolderSource = AddFolderSourceUseCase(repository),
-            removeFolderSource = RemoveFolderSourceUseCase(repository),
-            setFavourite = SetFavouriteUseCase(repository)),
+                repository = repository,
+                exportMusicLibrary = ExportMusicLibraryUseCase(repository)
+            ),
             radio = RadioDependencies(
-            importStreamSource = ImportStreamSourceUseCase(object : StreamSourceResolver {
-                override suspend fun resolve(sourceUrl: String) = emptyList<StreamStation>()
-            }, repository),
-            searchRadioStations = SearchRadioStationsUseCase(object : RadioStationDirectory {
-                override suspend fun search(query: String) = emptyList<RadioStation>()
-            }),
-            saveRadioStation = SaveRadioStationUseCase(repository),
-            updateStreamMetadata = UpdateStreamMetadataUseCase(repository),
-            previewRadioStationUseCase = PreviewRadioStationUseCase(preview)),
-            playback = PlaybackDependencies(startPlayback = StartPlaybackUseCase(playback), playlistStore = store),
+                importStreamSource = ImportStreamSourceUseCase(object : StreamSourceResolver {
+                    override suspend fun resolve(sourceUrl: String) = emptyList<StreamStation>()
+                }, repository),
+                stationDirectory = object : RadioStationDirectory {
+                    override suspend fun search(query: String) = emptyList<RadioStation>()
+                },
+                saveRadioStation = SaveRadioStationUseCase(repository),
+                previewController = preview
+            ),
+            playback = PlaybackDependencies(controller = playback, playlistStore = store),
             ioDispatcher = dispatcher,
             computationDispatcher = dispatcher
         )
@@ -251,7 +259,7 @@ class HomeViewModelRegressionTest {
 
     private class FakeRepository(private val catalog: List<Song> = emptyList()) : MusicRepository {
         val pageQueries = mutableListOf<LibraryQuery>()
-        override fun observeLibrary(query: LibraryQuery): Flow<List<Song>> = flowOf(emptyList())
+        val refreshes = mutableListOf<Boolean>()
         override fun pageLibrary(query: LibraryQuery): Flow<PagingData<Song>> {
             pageQueries += query
             return flowOf(PagingData.empty<Song>())
@@ -259,7 +267,7 @@ class HomeViewModelRegressionTest {
         override fun observeLibraryFacets(query: LibraryQuery): Flow<List<LibraryFacet>> = flowOf(emptyList())
         override suspend fun songsByUris(uris: List<String>) = uris.map { song().copy(uri = it) }
         override suspend fun songsByIds(ids: List<String>) = ids.map { id -> catalog.firstOrNull { it.id == id } ?: song().copy(id = id) }
-        override suspend fun refreshLibrary(force: Boolean) = Unit
+        override suspend fun refreshLibrary(force: Boolean) { refreshes += force }
         override suspend fun forEachSongBatch(consume: suspend (List<Song>) -> Unit) = Unit
         override suspend fun recordPlayback(songId: String, playedAtEpochMillis: Long) = Unit
         override suspend fun addFolderSource(folderUri: String) = Unit

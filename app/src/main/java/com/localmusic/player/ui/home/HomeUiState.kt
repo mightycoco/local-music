@@ -14,7 +14,6 @@ import com.localmusic.player.ui.theme.AppThemeMode
 /** Render state for the home library screen. */
 data class HomeUiState(
     val songs: List<Song> = emptyList(),
-    val librarySongs: List<Song> = emptyList(),
     val favouriteSongs: List<Song> = emptyList(),
     val favouriteUris: Set<String> = emptySet(),
     val libraryFacets: List<LibraryFacet> = emptyList(),

@@ -19,19 +19,9 @@ import com.localmusic.player.data.repository.SharedPreferencesLibraryRefreshStat
 import com.localmusic.player.data.saf.SafFolderMusicScanner
 import com.localmusic.player.data.saf.SharedPreferencesSafFolderSourceStore
 import com.localmusic.player.data.stream.HttpStreamSourceResolver
-import com.localmusic.player.domain.usecase.AddFolderSourceUseCase
-import com.localmusic.player.domain.usecase.ImportStreamSourceUseCase
-import com.localmusic.player.domain.usecase.GetSongsByUrisUseCase
 import com.localmusic.player.domain.usecase.ExportMusicLibraryUseCase
-import com.localmusic.player.domain.usecase.ObserveLibraryPageUseCase
-import com.localmusic.player.domain.usecase.PreviewRadioStationUseCase
-import com.localmusic.player.domain.usecase.RefreshMusicLibraryUseCase
-import com.localmusic.player.domain.usecase.RemoveFolderSourceUseCase
+import com.localmusic.player.domain.usecase.ImportStreamSourceUseCase
 import com.localmusic.player.domain.usecase.SaveRadioStationUseCase
-import com.localmusic.player.domain.usecase.SearchRadioStationsUseCase
-import com.localmusic.player.domain.usecase.SetFavouriteUseCase
-import com.localmusic.player.domain.usecase.StartPlaybackUseCase
-import com.localmusic.player.domain.usecase.UpdateStreamMetadataUseCase
 import com.localmusic.player.playback.Media3PlaybackController
 import com.localmusic.player.playback.Media3RadioPreviewController
 import com.localmusic.player.playback.PlaybackPreferences
@@ -118,26 +108,18 @@ internal object AppGraph {
         val artworkCache = ArtworkDiskCache(filesDir)
         return HomeViewModelFactory(
             library = LibraryDependencies(
-                observeLibraryPage = ObserveLibraryPageUseCase(repository),
-                getSongsByUris = GetSongsByUrisUseCase(repository),
+                repository = repository,
                 exportMusicLibrary = ExportMusicLibraryUseCase(repository),
-                refreshMusicLibrary = RefreshMusicLibraryUseCase(repository),
-                addFolderSource = AddFolderSourceUseCase(repository),
-                removeFolderSource = RemoveFolderSourceUseCase(repository),
-                setFavourite = SetFavouriteUseCase(repository),
                 folderSourceUris = safFolderSourceStore::folders
             ),
             radio = RadioDependencies(
                 importStreamSource = ImportStreamSourceUseCase(HttpStreamSourceResolver(), repository),
-                searchRadioStations = SearchRadioStationsUseCase(RadioBrowserStationDirectory()),
+                stationDirectory = RadioBrowserStationDirectory(),
                 saveRadioStation = SaveRadioStationUseCase(repository),
-                updateStreamMetadata = UpdateStreamMetadataUseCase(repository),
-                previewRadioStationUseCase = PreviewRadioStationUseCase(
-                    Media3RadioPreviewController(applicationContext)
-                )
+                previewController = Media3RadioPreviewController(applicationContext)
             ),
             playback = PlaybackDependencies(
-                startPlayback = StartPlaybackUseCase(Media3PlaybackController(applicationContext)),
+                controller = Media3PlaybackController(applicationContext),
                 playlistStore = RoomPlaylistStore(
                     database.playlistDao(),
                     SharedPreferencesPlaylistStore(

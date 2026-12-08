@@ -55,20 +55,14 @@ class HomeViewModel(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
-    private val observeLibraryPage = library.observeLibraryPage
-    private val getSongsByUris = library.getSongsByUris
+    private val musicRepository = library.repository
     private val exportMusicLibrary = library.exportMusicLibrary
-    private val refreshMusicLibrary = library.refreshMusicLibrary
-    private val addFolderSource = library.addFolderSource
-    private val removeFolderSource = library.removeFolderSource
     private val folderSourceUris = library.folderSourceUris
-    private val setFavourite = library.setFavourite
     private val importStreamSource = radio.importStreamSource
-    private val searchRadioStations = radio.searchRadioStations
+    private val stationDirectory = radio.stationDirectory
     private val saveRadioStation = radio.saveRadioStation
-    private val updateStreamMetadata = radio.updateStreamMetadata
-    private val previewRadioStationUseCase = radio.previewRadioStationUseCase
-    private val startPlayback = playback.startPlayback
+    private val previewController = radio.previewController
+    private val playbackController = playback.controller
     private val playlistStore = playback.playlistStore
     private val playbackPreferences = playback.playbackPreferences
     private val remoteStreamController = playback.remoteStreamController
@@ -153,7 +147,7 @@ class HomeViewModel(
             playbackQueueSongIds.collectLatest { ids ->
                 val missing = ids.filterNot(playbackSongsById.value::containsKey)
                 if (missing.isNotEmpty()) {
-                    operationResult { getSongsByUris.byIds(missing) }.onSuccess { songs ->
+                    operationResult { musicRepository.songsByIds(missing) }.onSuccess { songs ->
                         playbackSongsById.update { existing -> existing + songs.associateBy(Song::id) }
                     }.onFailure(::reportOperationError)
                 }
@@ -182,7 +176,7 @@ class HomeViewModel(
             restorePersistedQueue(importedPlaylists.value, restorationGeneration)
         }
         viewModelScope.launch(operationErrors) {
-            startPlayback.observePlayback().collect { playback ->
+            playbackController.observePlayback().collect { playback ->
                 val pendingSongId = pendingPlaybackSongId
                 if (!shouldApplyPlaybackSnapshot(
                         pendingSongId = pendingSongId,
@@ -216,7 +210,7 @@ class HomeViewModel(
                 remoteStreamState.value = remoteState
                 val currentSong = playbackSongsById.value[nowPlayingSongId.value]
                 if (remoteHandoffCoordinator.shouldPauseLocal(remoteState, currentSong)) {
-                    operationResult { startPlayback.pause() }
+                    operationResult { playbackController.pause() }
                         .onSuccess { remoteHandoffCoordinator.markLocalPaused(remoteState) }
                         .onFailure { error ->
                             refreshError.value = error.message ?: "Could not pause local playback"
@@ -308,10 +302,10 @@ class HomeViewModel(
                 hasSearchedRadioStations = hasSearched
             )
         }
-            .combine(previewRadioStationUseCase.previewStation) { state, previewStation ->
+            .combine(previewController.previewStation) { state, previewStation ->
                 state.copy(previewRadioStation = previewStation)
             }
-            .combine(previewRadioStationUseCase.previewError) { state, previewError ->
+            .combine(previewController.previewError) { state, previewError ->
                 state.copy(radioPreviewError = previewError)
             }
 
@@ -371,12 +365,12 @@ class HomeViewModel(
         }.distinctUntilChanged()
 
     val libraryPagingData: Flow<PagingData<Song>> =
-        libraryQuery.flatMapLatest(observeLibraryPage::paged).cachedIn(viewModelScope)
+        libraryQuery.flatMapLatest(musicRepository::pageLibrary).cachedIn(viewModelScope)
 
     private val libraryFacets: Flow<List<LibraryFacet>> =
         libraryQuery.flatMapLatest { query ->
             if (query.filter.supportsFacets() && query.browseValue == null) {
-                observeLibraryPage.facets(query)
+                musicRepository.observeLibraryFacets(query)
             } else {
                 flowOf(emptyList())
             }
@@ -405,7 +399,6 @@ class HomeViewModel(
     ) { songs, controls, artwork, visiblePlaylistSongs ->
         controls.copy(
             songs = songs,
-            librarySongs = songs,
             favouriteSongs = if (controls.selectedScreen == HomeScreenDestination.Favourites) songs else emptyList(),
             favouriteUris = (songs + visiblePlaylistSongs).filter(Song::isFavourite).mapTo(mutableSetOf(), Song::uri),
             artworkBySongId = artwork
@@ -482,7 +475,7 @@ class HomeViewModel(
             isRadioSearchLoading.value = true
             radioSearchError.value = null
             hasSearchedRadioStations.value = true
-            operationResult { searchRadioStations(query) }
+            operationResult { stationDirectory.search(query) }
                 .onSuccess { stations -> radioStations.value = stations }
                 .onFailure { error ->
                     radioStations.value = emptyList()
@@ -495,7 +488,7 @@ class HomeViewModel(
     fun selectScreen(destination: HomeScreenDestination) {
         selectedScreen.value = destination
         if (destination != HomeScreenDestination.NowPlaying) {
-            startPlayback.setVisualizerEnabled(false)
+            playbackController.setVisualizerEnabled(false)
         }
     }
 
@@ -511,7 +504,7 @@ class HomeViewModel(
         viewModelScope.launch(operationErrors) {
             isRefreshing.value = true
             refreshError.value = null
-            operationResult { refreshMusicLibrary(force) }.onFailure { error ->
+            operationResult { musicRepository.refreshLibrary(force) }.onFailure { error ->
                 refreshError.value = error.message ?: "Library refresh failed"
             }
             isRefreshing.value = false
@@ -522,7 +515,7 @@ class HomeViewModel(
         viewModelScope.launch(operationErrors) {
             isRefreshing.value = true
             refreshError.value = null
-            operationResult { addFolderSource.invoke(folderUri) }
+            operationResult { musicRepository.addFolderSource(folderUri) }
                 .onSuccess { sourceFolderUris.value = folderSourceUris() }
                 .onFailure { error ->
                     refreshError.value = error.message ?: "Folder import failed"
@@ -535,7 +528,7 @@ class HomeViewModel(
         viewModelScope.launch(operationErrors) {
             isRefreshing.value = true
             refreshError.value = null
-            operationResult { removeFolderSource.invoke(folderUri) }
+            operationResult { musicRepository.removeFolderSource(folderUri) }
                 .onSuccess { sourceFolderUris.value = folderSourceUris() }
                 .onFailure { error ->
                     refreshError.value = error.message ?: "Folder removal failed"
@@ -547,7 +540,7 @@ class HomeViewModel(
     fun toggleFavourite(song: Song) {
         viewModelScope.launch(operationErrors) {
             val isFavourite = !song.isFavourite
-            operationResult { setFavourite(song.id, isFavourite) }
+            operationResult { musicRepository.setFavourite(song.id, isFavourite) }
                 .onSuccess {
                     playlistSongs.value = playlistSongs.value.map {
                         if (it.id == song.id) it.copy(isFavourite = isFavourite) else it
@@ -566,7 +559,7 @@ class HomeViewModel(
 
     fun togglePlaylistEntryFavourite(entry: M3uPlaylistEntry) {
         viewModelScope.launch(operationErrors) {
-            getSongsByUris(listOf(entry.uri)).firstOrNull()?.let(::toggleFavourite)
+            musicRepository.songsByUris(listOf(entry.uri)).firstOrNull()?.let(::toggleFavourite)
         }
     }
 
@@ -595,7 +588,7 @@ class HomeViewModel(
         selectedScreen.value = HomeScreenDestination.NowPlaying
 
         viewModelScope.launch(operationErrors + computationDispatcher) {
-            operationResult { startPlayback.enqueueAndPlay(song) }.onFailure { error ->
+            operationResult { playbackController.enqueueAndPlay(song) }.onFailure { error ->
                 withContext(Dispatchers.Main) {
                     pendingPlaybackSongId = null
                     isPlaying.value = false
@@ -627,7 +620,7 @@ class HomeViewModel(
 
     fun playPlaylist(playlist: M3uPlaylist) {
         viewModelScope.launch(operationErrors) {
-            val songsByUri = getSongsByUris(playlist.entries.map(M3uPlaylistEntry::uri)).associateBy(Song::uri)
+            val songsByUri = musicRepository.songsByUris(playlist.entries.map(M3uPlaylistEntry::uri)).associateBy(Song::uri)
             val playlistSongs = playlist.entries.mapNotNull { entry -> songsByUri[entry.uri] }
             val firstSong = playlistSongs.firstOrNull()
             if (firstSong == null) {
@@ -641,7 +634,7 @@ class HomeViewModel(
 
     fun playPlaylistEntry(playlist: M3uPlaylist, entry: M3uPlaylistEntry) {
         viewModelScope.launch(operationErrors) {
-            val songsByUri = getSongsByUris(playlist.entries.map(M3uPlaylistEntry::uri)).associateBy(Song::uri)
+            val songsByUri = musicRepository.songsByUris(playlist.entries.map(M3uPlaylistEntry::uri)).associateBy(Song::uri)
             val playlistSongs = playlist.entries.mapNotNull { playlistEntry -> songsByUri[playlistEntry.uri] }
             val selectedSong = songsByUri[entry.uri]
             if (selectedSong == null || playlistSongs.isEmpty()) {
@@ -674,7 +667,7 @@ class HomeViewModel(
         selectedScreen.value = HomeScreenDestination.NowPlaying
 
         viewModelScope.launch(operationErrors + computationDispatcher) {
-            operationResult { startPlayback(replacementQueue, startSong.id) }.onFailure { error ->
+            operationResult { playbackController.play(replacementQueue, startSong.id) }.onFailure { error ->
                 withContext(Dispatchers.Main) {
                     pendingPlaybackSongId = null
                     isPlaying.value = false
@@ -699,7 +692,7 @@ class HomeViewModel(
             }
             return
         }
-        operationResult { if (isPlaying.value) startPlayback.pause() else startPlayback.resume() }
+        operationResult { if (isPlaying.value) playbackController.pause() else playbackController.resume() }
             .onSuccess { isPlaying.value = !isPlaying.value }
             .onFailure { error ->
                 refreshError.value = error.message ?: "Playback control failed"
@@ -708,14 +701,14 @@ class HomeViewModel(
 
     fun skipToNext() {
         if (remoteStateMatchesCurrentSong(remoteStreamState.value)) return
-        runCatching(startPlayback::skipToNext).onFailure { error ->
+        runCatching(playbackController::skipToNext).onFailure { error ->
             refreshError.value = error.message ?: "Next track failed"
         }
     }
 
     fun skipToPrevious() {
         if (remoteStateMatchesCurrentSong(remoteStreamState.value)) return
-        runCatching(startPlayback::skipToPrevious).onFailure { error ->
+        runCatching(playbackController::skipToPrevious).onFailure { error ->
             refreshError.value = error.message ?: "Previous track failed"
         }
     }
@@ -723,13 +716,13 @@ class HomeViewModel(
     fun updatePlaybackProgress(progress: Float) {
         if (remoteStateMatchesCurrentSong(remoteStreamState.value)) return
         val coercedProgress = progress.coerceIn(0f, 1f)
-        operationResult { startPlayback.seekTo(coercedProgress) }
+        operationResult { playbackController.seekTo(coercedProgress) }
             .onSuccess { playbackProgress.value = coercedProgress }
             .onFailure { error -> refreshError.value = error.message ?: "Seek failed" }
     }
 
     fun setVisualizerEnabled(enabled: Boolean) {
-        operationResult { startPlayback.setVisualizerEnabled(enabled) }.onFailure { error ->
+        operationResult { playbackController.setVisualizerEnabled(enabled) }.onFailure { error ->
             refreshError.value = error.message ?: "Visualizer update failed"
         }
     }
@@ -741,7 +734,7 @@ class HomeViewModel(
 
     fun toggleShuffle() {
         if (remoteStateMatchesCurrentSong(remoteStreamState.value)) return
-        operationResult { startPlayback.setShuffleEnabled(!isShuffleEnabled.value) }.onFailure { error
+        operationResult { playbackController.setShuffleEnabled(!isShuffleEnabled.value) }.onFailure { error
             ->
             refreshError.value = error.message ?: "Shuffle update failed"
         }
@@ -755,7 +748,7 @@ class HomeViewModel(
                 RepeatMode.All -> RepeatMode.One
                 RepeatMode.One -> RepeatMode.Off
             }
-        operationResult { startPlayback.setRepeatMode(nextMode) }.onFailure { error ->
+        operationResult { playbackController.setRepeatMode(nextMode) }.onFailure { error ->
             refreshError.value = error.message ?: "Repeat update failed"
         }
     }
@@ -792,7 +785,7 @@ class HomeViewModel(
 
     fun requestPlaylistArtwork(uris: List<String>) {
         viewModelScope.launch(operationErrors) {
-            val songs = getSongsByUris(uris.take(64))
+            val songs = musicRepository.songsByUris(uris.take(64))
             playlistSongs.value = songs
             artworkCoordinator.request(songs)
         }
@@ -806,10 +799,10 @@ class HomeViewModel(
     }
 
     override fun onCleared() {
-        startPlayback.setVisualizerEnabled(false)
+        playbackController.setVisualizerEnabled(false)
         remoteStreamController?.close()
-        startPlayback.close()
-        previewRadioStationUseCase.close()
+        playbackController.close()
+        previewController.close()
         super.onCleared()
     }
 
@@ -900,7 +893,7 @@ class HomeViewModel(
                         updatedQueue
                     )
                     val songsByUri =
-                        getSongsByUris(updatedQueue.entries.map(M3uPlaylistEntry::uri)).associateBy(Song::uri) +
+                        musicRepository.songsByUris(updatedQueue.entries.map(M3uPlaylistEntry::uri)).associateBy(Song::uri) +
                                 (song.uri to song)
                     val queueSongs = updatedQueue.entries.mapNotNull { entry -> songsByUri[entry.uri] }
                     playSongs(queue = queueSongs, startSong = song)
@@ -912,12 +905,12 @@ class HomeViewModel(
     }
 
     fun previewRadioStation(station: RadioStation) {
-        startPlayback.pause()
-        previewRadioStationUseCase.play(station)
+        playbackController.pause()
+        previewController.play(station)
     }
 
     fun stopRadioPreview() {
-        previewRadioStationUseCase.stop()
+        previewController.stop()
     }
 
     fun addRadioStationToPlaylist(station: RadioStation, playlistName: String) {
@@ -928,7 +921,7 @@ class HomeViewModel(
                     refreshError.value = error.message ?: "Unable to save radio station"
                 }
         }
-        previewRadioStationUseCase.stop()
+        previewController.stop()
     }
 
     fun movePlaylistEntry(playlist: M3uPlaylist, entryIndex: Int, offset: Int) {
@@ -967,7 +960,7 @@ class HomeViewModel(
             savePlaylist(updatedQueue)
             playbackSongsById.value = playbackSongsById.value + (song.id to song)
             playbackQueueSongIds.value = playbackQueueSongIds.value + song.id
-            startPlayback.enqueue(song)
+            playbackController.enqueue(song)
         }
     }
 
@@ -977,7 +970,7 @@ class HomeViewModel(
             val queue =
                 importedPlaylists.value.firstOrNull { it.name == M3uPlaylist.QUEUE_NAME } ?: return@launch
             val allUris = (queue.entries + playlist.entries).map(M3uPlaylistEntry::uri)
-            val songsByUri = getSongsByUris(allUris).associateBy(Song::uri)
+            val songsByUri = musicRepository.songsByUris(allUris).associateBy(Song::uri)
             val songsToEnqueue =
                 resolvePlaylistEntriesToEnqueue(queue.entries, playlist.entries, songsByUri)
             val updatedQueue = queue.copy(entries = queue.entries + songsToEnqueue.map(Song::toM3uEntry))
@@ -989,7 +982,7 @@ class HomeViewModel(
             }
             playbackSongsById.value = queueSongs.associateBy(Song::id)
             playbackQueueSongIds.value = queueSongs.map(Song::id)
-            startPlayback.synchronizeQueue(queueSongs, nowPlayingSongId.value)
+            playbackController.synchronizeQueue(queueSongs, nowPlayingSongId.value)
         }
     }
 
@@ -998,7 +991,7 @@ class HomeViewModel(
         pendingPlaybackSongId = null
         playbackPreferences?.setLastPlayedSongUri(null)
         savePlaylist(M3uPlaylist(name = M3uPlaylist.QUEUE_NAME, entries = emptyList()))
-        operationResult { startPlayback.clearQueue() }.onFailure { error ->
+        operationResult { playbackController.clearQueue() }.onFailure { error ->
             refreshError.value = error.message ?: "Queue clear failed"
         }
     }
@@ -1011,7 +1004,7 @@ class HomeViewModel(
 
     private suspend fun restorePersistedQueue(playlists: List<M3uPlaylist>, restorationGeneration: Long) {
         val queue = playlists.firstOrNull { it.name == M3uPlaylist.QUEUE_NAME } ?: return
-        val songsByUri = getSongsByUris(queue.entries.map(M3uPlaylistEntry::uri)).associateBy(Song::uri)
+        val songsByUri = musicRepository.songsByUris(queue.entries.map(M3uPlaylistEntry::uri)).associateBy(Song::uri)
         val restoration =
             resolvePersistedQueue(
                 queueEntries = queue.entries,
@@ -1026,7 +1019,7 @@ class HomeViewModel(
             playbackSongsById.value = restoration.songs.associateBy(Song::id)
             isPlaying.value = false
             selectedScreen.value = HomeScreenDestination.NowPlaying
-            startPlayback.restoreQueue(restoration.songs, restoration.startSong.id)
+            playbackController.restoreQueue(restoration.songs, restoration.startSong.id)
         }
     }
 
@@ -1035,12 +1028,12 @@ class HomeViewModel(
         additionalSongs: List<Song> = emptyList()
     ) {
         val songsByUri =
-            getSongsByUris(queue.entries.map(M3uPlaylistEntry::uri)).associateBy(Song::uri) +
+            musicRepository.songsByUris(queue.entries.map(M3uPlaylistEntry::uri)).associateBy(Song::uri) +
                     additionalSongs.associateBy(Song::uri)
         val queueSongs = queue.entries.mapNotNull { entry -> songsByUri[entry.uri] }
         playbackSongsById.value = queueSongs.associateBy(Song::id)
         playbackQueueSongIds.value = queueSongs.map(Song::id)
-        startPlayback.synchronizeQueue(queueSongs, nowPlayingSongId.value)
+        playbackController.synchronizeQueue(queueSongs, nowPlayingSongId.value)
     }
 
     private fun addSongToPlaylistInternal(song: Song, name: String): Boolean {
@@ -1096,7 +1089,7 @@ class HomeViewModel(
             playbackSongsById.value +
                     (songId to activeSong.copy(title = updatedTitle, artist = updatedArtist))
         viewModelScope.launch(operationErrors) {
-            updateStreamMetadata(songId, updatedTitle, updatedArtist)
+            musicRepository.updateStreamMetadata(songId, updatedTitle, updatedArtist)
         }
     }
 

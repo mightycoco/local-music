@@ -4,6 +4,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.localmusic.player.domain.model.Song
 
 /** Persisted song metadata used for fast library queries and playback history. */
 @Entity(
@@ -47,4 +48,29 @@ data class SongEntity(
     val scanGeneration: Long = 0L,
     val sourceType: String = "LOCAL",
     val artworkUri: String? = null
+)
+
+fun Song.toEntity(): SongEntity = SongEntity(
+    id = id,
+    fileName = fileName,
+    title = title,
+    artist = artist,
+    album = album,
+    genre = genre,
+    albumArtist = albumArtist,
+    composer = composer,
+    year = year,
+    comments = comments,
+    description = description,
+    durationMillis = durationMillis,
+    dateAddedEpochSeconds = dateAddedEpochSeconds,
+    folderName = folderName,
+    uri = uri,
+    mimeType = mimeType,
+    sizeBytes = sizeBytes,
+    playCount = playCount,
+    lastPlayedEpochMillis = lastPlayedEpochMillis,
+    isFavourite = isFavourite,
+    sourceType = source.name,
+    artworkUri = artworkUri
 )

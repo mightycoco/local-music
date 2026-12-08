@@ -148,4 +148,8 @@ When updating verification metadata, validate without signing credentials using 
 - UI classes must not access MediaStore directly.
 - Keep feature increments small, documented, tested where practical, and buildable.
 
+ViewModels call repository and playback-controller interfaces directly for ordinary operations. `LibraryOperations.kt` keeps the use cases that perform actual import/export or station-saving work; simple forwarding classes are unnecessary. Repository/controller interfaces remain the test boundaries.
+
+Room reads `Song` and `LibraryFacet` projections directly. `SongEntity` remains the persistence model for writes, scan bookkeeping, column settings, and indexes; the shared SQL projection and source converter preserve the existing schema and unknown-source fallback. Keep conversions where the representations differ, such as playlist text versus parsed entries. Playback position remains separate from structural UI state so progress updates do not rebuild the library.
+
 The dependency checksum baseline is generated from the resolved graph, with representative artifacts checked against upstream repositories. It is not an exhaustive independent provenance or vulnerability audit; review future verification-metadata changes explicitly.
