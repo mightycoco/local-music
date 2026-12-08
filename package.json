@@ -3,6 +3,8 @@
   "private": true,
   "scripts": {
     "configure:signing": "node scripts/configure-local-signing.mjs",
-    "build:aab": "node scripts/build-local-aab.mjs"
+    "build:aab": "node scripts/build-local-aab.mjs",
+    "build:apk": "node scripts/build-local-aab.mjs assembleGithubRelease",
+    "build:debug": "node scripts/build-local-aab.mjs assembleGithubDebug"
   }
 }

@@ -1,8 +1,14 @@
-export function releaseTasks(args) {
-    const aliases = { assembleRelease: "assembleGithubRelease", bundleRelease: "bundlePlayRelease" };
-    const tasks = args.length ? args.map(value => aliases[value] || value) : ["bundlePlayRelease"];
-    if (tasks.some(value => !/^(?:app:|:app:)?(?:assembleGithubRelease|bundlePlayRelease|assemblePlayRelease)$/.test(value))) {
-        throw new Error("Choose assembleGithubRelease, assemblePlayRelease, or bundlePlayRelease.");
+export function signedBuildTasks(args) {
+    const aliases = new Map([
+        ["assembleRelease", "assembleGithubRelease"],
+        ["bundleRelease", "bundlePlayRelease"],
+        ["assembleDebug", "assembleGithubDebug"],
+    ]);
+    const names = ["assembleGithubRelease", "assemblePlayRelease", "bundlePlayRelease", "assembleGithubDebug", "assemblePlayDebug"];
+    const allowed = new Set(names.flatMap(name => [name, `app:${name}`, `:app:${name}`]));
+    const tasks = args.length ? args.map(value => aliases.get(value) ?? value) : ["bundlePlayRelease"];
+    if (tasks.some(value => !allowed.has(value))) {
+        throw new Error(`Choose ${names.join(", ")}.`);
     }
     return tasks;
 }

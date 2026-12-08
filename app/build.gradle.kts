@@ -6,8 +6,82 @@ plugins {
 }
 
 import java.io.File
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.PrivateKey
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
+import org.gradle.work.DisableCachingByDefault
+
+@DisableCachingByDefault(because = "The signing certificate must be checked before every production APK or bundle is packaged.")
+abstract class VerifyProductionSigningCertificate : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val certificatePin: RegularFileProperty
+
+    @get:Internal
+    abstract val signingKeystore: RegularFileProperty
+
+    @get:Internal
+    abstract val signingAlias: Property<String>
+
+    @TaskAction
+    fun verify() {
+        // Passwords stay in the process environment, never custom task inputs or logs.
+        val storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+        val keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+        val keystoreFile = signingKeystore.orNull?.asFile
+        val alias = signingAlias.orNull
+        if (keystoreFile == null || alias.isNullOrBlank() || storePassword.isNullOrBlank() || keyPassword.isNullOrBlank()) {
+            throw GradleException(
+                "Debug and release APKs for com.localmusic.player require ANDROID_KEYSTORE_PATH, " +
+                    "ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD. " +
+                    "Use the signed npm build commands, or assembleGithubDevelopment for a separate development installation."
+            )
+        }
+        val expected = certificatePin.get().asFile.readText().trim().lowercase()
+        if (!expected.matches(Regex("[0-9a-f]{64}"))) {
+            throw GradleException("gradle/signing-certificate.sha256 must contain the release certificate's SHA-256 fingerprint.")
+        }
+
+        val storePasswordChars = storePassword.toCharArray()
+        val keyPasswordChars = keyPassword.toCharArray()
+        try {
+            val keystore = try {
+                // JDK 17 probes the file, supporting both PKCS12 and JKS keystores.
+                KeyStore.getInstance(keystoreFile, storePasswordChars)
+            } catch (_: Exception) {
+                throw GradleException("Cannot open the signing keystore. Check its path and keystore password.")
+            }
+            if (!keystore.isKeyEntry(alias)) {
+                throw GradleException("The configured signing alias must identify a private-key entry.")
+            }
+            val certificate = keystore.getCertificate(alias)
+                ?: throw GradleException("The configured signing alias has no certificate.")
+            val fingerprint = MessageDigest.getInstance("SHA-256")
+                .digest(certificate.encoded)
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            if (fingerprint != expected) {
+                throw GradleException(
+                    "Signing certificate mismatch: expected $expected but found $fingerprint. " +
+                        "Use the same original signing key as GitHub releases; a different key cannot update existing installations."
+                )
+            }
+            val privateKey = try {
+                keystore.getKey(alias, keyPasswordChars)
+            } catch (_: Exception) {
+                throw GradleException("Cannot unlock the signing private key. Check the key password.")
+            }
+            if (privateKey !is PrivateKey) {
+                throw GradleException("The configured signing alias does not contain a private key.")
+            }
+            logger.lifecycle("Verified production signing certificate SHA-256: $fingerprint")
+        } finally {
+            storePasswordChars.fill('\u0000')
+            keyPasswordChars.fill('\u0000')
+        }
+    }
+}
 
 val appIconSource = layout.projectDirectory.file("src/main/icon/app_icon.svg")
 val generatedIconResources = layout.buildDirectory.dir("generated/res/appIcon")
@@ -108,13 +182,11 @@ val hasReleaseSigningConfig = listOf(
     releaseKeyAlias,
     releaseKeyPassword
 ).all { !it.isNullOrBlank() }
-val requestedReleaseArtifact = gradle.startParameter.taskNames.any { taskName ->
-    taskName.substringAfterLast(':').let { it.startsWith("assemble") || it.startsWith("bundle") } && taskName.endsWith("Release")
-}
-
-require(!requestedReleaseArtifact || hasReleaseSigningConfig) {
-    "Release builds require ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, " +
-        "ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD. Use npm run build:aab for a local bundle."
+val verifyProductionSigningCertificate by tasks.registering(VerifyProductionSigningCertificate::class) {
+    certificatePin.set(rootProject.layout.projectDirectory.file("gradle/signing-certificate.sha256"))
+    releaseStoreFile?.takeIf { it.isNotBlank() }?.let { signingKeystore.fileValue(file(it)) }
+    signingAlias.set(releaseKeyAlias.orEmpty())
+    // No outputs: this check also runs when the packaging task is up to date.
 }
 
 android {
@@ -149,6 +221,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // The normal debug APK updates the same installation as release APKs.
+            // Without production credentials, never fall back to a machine-specific key.
+            signingConfig = if (hasReleaseSigningConfig) signingConfigs.getByName("release") else null
+        }
         release {
             isMinifyEnabled = true
             if (hasReleaseSigningConfig) {
@@ -158,6 +235,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        create("development") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".development"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "debug"
         }
         create("benchmark") {
             initWith(getByName("release"))
@@ -189,6 +272,16 @@ android {
     sourceSets.named("main") {
         res.srcDir(generatedIconResources)
         assets.srcDir(generatedChangelogAssets)
+    }
+}
+
+// Guard actual packaging/signing tasks, including direct package/install calls,
+// aggregate tasks and Gradle task abbreviations. Compilation and unit tests do not
+// require the private key; development and benchmark have separate application IDs.
+val productionSigningTask = Regex("(?:validateSigning|package|sign).*(?:Debug|Release)(?:Bundle)?")
+tasks.configureEach {
+    if (productionSigningTask.matches(name)) {
+        dependsOn(verifyProductionSigningCertificate)
     }
 }
 

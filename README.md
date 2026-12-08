@@ -46,19 +46,23 @@ Run tests:
 gradlew.bat testGithubDebugUnitTest testPlayDebugUnitTest
 ```
 
-Create a debug APK:
+Create a signed debug APK that can replace an installation from GitHub (uses the existing release keystore):
 
 ```cmd
-gradlew.bat assembleGithubDebug
+npm run build:debug
 ```
 
-Use a connected Android device or an SDK-managed emulator to install the APK.
+Use a connected Android device or an SDK-managed emulator to install the APK. Configure signing as described below first; the build prompts for passwords when they are not already in the environment.
 
 Output:
 
 ```text
 app\build\outputs\apk\github\debug\app-github-debug.apk
 ```
+
+For a release APK with the same certificate, run `npm run build:apk`. Its output is `app/build/outputs/apk/github/release/app-github-release.apk`.
+
+For development without the release key, run `gradlew.bat assembleGithubDevelopment`. This creates `app/build/outputs/apk/github/development/app-github-development.apk` with the separate application ID `com.localmusic.player.development` and the machine's debug certificate. It installs alongside the main app.
 
 Create a signed Google Play upload bundle using the signing environment or an interactive password prompt:
 
@@ -74,15 +78,13 @@ app\build\outputs\bundle\playRelease\app-play-release.aab
 
 ## Release Signing and CI
 
-Debug APKs are signed with the machine-specific Android debug key and can be installed for development. Debug APKs built on different machines generally cannot update each other. Release builds fail unless every signing credential is present.
+Local debug and release APKs for the main app use the same existing signing key as GitHub CI and GitHub Releases. The public SHA-256 certificate fingerprint is pinned in `gradle/signing-certificate.sha256`. Gradle checks the selected keystore and alias against this pin before packaging either build type, including direct Gradle builds. Packaging fails if credentials are missing or the certificate differs. Unit tests and compilation do not require the private key.
 
 The app has two distribution flavors. **github** includes the APK updater and its installation permission; **play** opens the Google Play listing and contains no APK-downloading/installation code or FileProvider. Both include offline release notes. Their application ID and version are shared; signing keys determine whether one installed build can update another.
 
-Generate and retain a private release/upload key outside the repository, or use your existing key without regenerating it:
+Use the existing private release/upload key outside the repository. For a new checkout, obtain that same keystore from your private backup; generating a replacement key would prevent updates to existing installations. Configure its path and alias:
 
 ```cmd
-mkdir "%USERPROFILE%\.local-music"
-keytool -genkeypair -keystore "%USERPROFILE%\.local-music\release.p12" -storetype PKCS12 -alias local-music -keyalg RSA -keysize 4096 -validity 10000
 npm run configure:signing -- "%USERPROFILE%\.local-music\release.p12" local-music
 ```
 
@@ -90,11 +92,15 @@ Configuration saves only the external path and alias in clone-local Git metadata
 
 If this clone used the old plaintext-password setup, first move the existing keystore to a private directory outside the checkout, then run `configure:signing` with that path. Successful explicit reconfiguration removes the obsolete `localmusic.signing.password` entry without reading it. Builds no longer read that entry. Existing keys/configuration are not moved or deleted automatically.
 
-Run `npm run build:aab` for the signed Play bundle, or `npm run build:aab -- assembleGithubRelease` for the signed GitHub APK at `app/build/outputs/apk/github/release/app-github-release.apk`. The legacy arguments `assembleRelease` and `bundleRelease` map to these two tasks. Generic Gradle release packaging fails without signing credentials; the isolated benchmark variant uses debug signing.
+Run `npm run build:apk` for the signed GitHub release APK, `npm run build:debug` for the compatible debug APK, or `npm run build:aab` for the signed Play bundle. The legacy `npm run build:aab -- assembleRelease` and `bundleRelease` arguments still map to the GitHub APK and Play bundle tasks. Both flavors' debug/release packaging require the pinned certificate; isolated `development` and `benchmark` builds use the machine's debug certificate and separate application IDs.
 
-GitHub Actions continues to use `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` repository secrets. The npm script detects the complete CI environment, decodes the keystore into a temporary directory, and removes it afterward. Tagged builds fail if signing secrets are incomplete. Trusted non-tag builds produce a signed release APK when secrets are available; pull requests or runs without secrets produce a development debug APK.
+GitHub Actions continues to use `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` repository secrets. `ANDROID_KEYSTORE_BASE64` must contain the same existing keystore used locally, with its corresponding alias/passwords. The local and CI build commands use the same npm helper, which decodes CI's keystore into a temporary directory and removes it afterward. Tagged builds fail if signing secrets are incomplete. Trusted non-tag builds produce a signed release APK when secrets are available; pull requests or runs without secrets produce the isolated development APK. Every main-app APK is subject to the same certificate pin; changing a secret to another key fails the build instead of producing an incompatible update.
 
-Keep the keystore and passwords private and backed up; they are required for app updates. Use this key as the upload key when enabling Google Play App Signing.
+Keep the keystore and passwords private and backed up; they are required for app updates. The fingerprint file contains only a public certificate hash. Do not change it to bypass a signing error.
+
+Run `node scripts/check-signing-guard.mjs` to check that missing credentials and a different test certificate are rejected. This integration check requires JDK 17 and the Android SDK, creates only a temporary test keystore, and does not use your signing credentials. Both GitHub workflows run it before building artifacts.
+
+An update also requires the same application ID and a suitable `versionCode`: Android normally rejects downgrades, and the in-app updater requires a strictly higher version. Use current `main` when building locally after a GitHub release. Older debug APKs signed with a machine's debug key cannot be updated by the pinned key; export app data before uninstalling such an old debug installation and installing a compatible build. With Google Play App Signing, the APK delivered by Play may use a different certificate from the upload key; cross-channel updates require that Play's app-signing certificate also matches.
 
 ## Publish a GitHub Release
 
@@ -130,7 +136,7 @@ node --test scripts/*.test.mjs
 
 GitHub Actions references are pinned to reviewed commit SHAs and the Gradle wrapper checks its distribution SHA-256. Dependabot proposes weekly Actions and Gradle updates. Gradle dependency verification metadata pins resolved artifacts; review checksum changes alongside any dependency update, including both app flavors, their tests, and the benchmark module. Regenerate metadata only for an intentional dependency change, then rerun the normal build with verification enabled. Do not disable verification to bypass an unexpected mismatch.
 
-When updating verification metadata, validate with refreshed dependency resolution: `./gradlew testGithubDebugUnitTest testPlayDebugUnitTest assembleGithubDebug --dependency-verification strict --refresh-dependencies` (use `gradlew.bat` on Windows). A warm cache can hide missing metadata checksums that a fresh CI runner needs. If verification reports an omitted artifact, compare it with the upstream repository's published checksum and add only the verified entry; keep existing checksums and strict verification intact.
+When updating verification metadata, validate without signing credentials using refreshed dependency resolution: `./gradlew testGithubDebugUnitTest testPlayDebugUnitTest assembleGithubDevelopment --dependency-verification strict --refresh-dependencies` (use `gradlew.bat` on Windows). A warm cache can hide missing metadata checksums that a fresh CI runner needs. If verification reports an omitted artifact, compare it with the upstream repository's published checksum and add only the verified entry; keep existing checksums and strict verification intact.
 
 ## Development Notes
 
