@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 (minor release)
+
+- fix: unify signing for local and GitHub APKs (206a3dd)
+- fix: prevent library browsing crashes during filter changes (c42cc6d)
+
 ## 0.3.0 (minor release)
 
 - Update Android build tooling and target API 36 (60fa53e)
