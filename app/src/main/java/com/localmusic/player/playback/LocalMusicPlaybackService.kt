@@ -1,7 +1,11 @@
 package com.localmusic.player.playback
 
 import android.os.SystemClock
+import android.util.Log
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
@@ -13,20 +17,48 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.localmusic.player.ui.home.VISUALIZER_FPS
+import com.localmusic.player.AppGraph
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.pow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 
 /** Media3 session service for local playback and external media controls. */
 @UnstableApi
 class LocalMusicPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var player: ExoPlayer? = null
+    private val historyTracker = PlaybackHistoryTracker()
+    private val historyRecords = Channel<Pair<String, Long>>(Channel.UNLIMITED)
+    private val historyScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
+        val application = applicationContext
+        // Drain accepted events after service shutdown as well; no Activity owns this work.
+        historyScope.launch {
+            try {
+                for ((songId, playedAt) in historyRecords) {
+                    try {
+                        AppGraph.database(application).songDao().recordPlayback(songId, playedAt)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        Log.w("LocalMusicPlayback", "Could not save playback history", error)
+                    }
+                }
+            } finally {
+                historyScope.cancel()
+            }
+        }
         val renderersFactory =
             object : DefaultRenderersFactory(this) {
                 override fun buildAudioSink(
@@ -40,12 +72,33 @@ class LocalMusicPlaybackService : MediaSessionService() {
             }
         val player =
             ExoPlayer.Builder(this, renderersFactory)
+                .setAudioAttributes(
+                    AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                        .setUsage(C.USAGE_MEDIA).build(), true
+                )
+                .setHandleAudioBecomingNoisy(true)
                 .setMediaSourceFactory(
                     DefaultMediaSourceFactory(this)
                         .setLoadErrorHandlingPolicy(HttpStreamRetryPolicy())
                 )
                 .build()
                 .also { this.player = it }
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                historyTracker.onTransition(
+                    mediaItem?.mediaId,
+                    newVisit = reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
+                )
+            }
+
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (player.isPlaying) {
+                    historyTracker.onPlaying(player.currentMediaItem?.mediaId)?.let { songId ->
+                        historyRecords.trySend(songId to System.currentTimeMillis())
+                    }
+                }
+            }
+        })
         mediaSession = MediaSession.Builder(this, player).build()
     }
 
@@ -60,6 +113,7 @@ class LocalMusicPlaybackService : MediaSessionService() {
         }
         mediaSession = null
         player = null
+        historyRecords.close()
         super.onDestroy()
     }
 }

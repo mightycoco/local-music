@@ -56,6 +56,9 @@ internal fun LibraryContent(
     songActions: SongActions,
     createPlaylist: (String) -> Unit
 ) {
+    TextButton(onClick = libraryActions.refresh, enabled = !uiState.isRefreshing) {
+        Text(if (uiState.isRefreshing) "Refreshing library…" else "Refresh library")
+    }
     OutlinedTextField(
         value = uiState.searchQuery,
         onValueChange = libraryActions.updateSearch,

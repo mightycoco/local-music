@@ -52,7 +52,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import androidx.mediarouter.app.MediaRouteButton
-import com.google.android.gms.cast.framework.CastButtonFactory
+import com.localmusic.player.cast.configureCastButton
 import com.localmusic.player.domain.model.Song
 import com.localmusic.player.domain.model.SongSource
 import com.localmusic.player.ui.theme.UiAnimationTimings
@@ -324,7 +324,7 @@ internal fun AnimatedNowPlayingArtwork(
                 AndroidView(
                     factory = { viewContext ->
                         MediaRouteButton(viewContext).also { button ->
-                            CastButtonFactory.setUpMediaRouteButton(viewContext, button)
+                            configureCastButton(viewContext, button)
                             button.contentDescription = "Stream to device"
                         }
                     },

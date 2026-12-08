@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -50,6 +51,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -252,6 +255,18 @@ internal fun PlaylistEditorContent(
     val rowPitchPx = with(LocalDensity.current) { (playlistRowHeight + playlistRowSpacing).toPx() }
     val currentPlaylist by rememberUpdatedState(playlist)
     val currentOnMoveEntry by rememberUpdatedState(editorActions.moveEntry)
+    val listState = rememberLazyListState()
+    val requestArtwork by rememberUpdatedState(editorActions.requestArtwork)
+    LaunchedEffect(listState, playlist.name) {
+        snapshotFlow {
+            val rows = listState.layoutInfo.visibleItemsInfo
+            val start = rows.firstOrNull()?.index ?: 0
+            val end = rows.lastOrNull()?.index ?: 0
+            (start..(end + 8).coerceAtMost(currentPlaylist.entries.lastIndex))
+                .mapNotNull { currentPlaylist.entries.getOrNull(it)?.uri }
+        }.distinctUntilChanged().collect { requestArtwork(it) }
+    }
+
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -320,6 +335,7 @@ internal fun PlaylistEditorContent(
             }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(playlistRowSpacing)

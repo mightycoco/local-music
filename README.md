@@ -43,35 +43,24 @@ set "PATH=%JAVA_HOME%\bin;%PATH%"
 Run tests:
 
 ```cmd
-gradlew.bat test
+gradlew.bat testGithubDebugUnitTest testPlayDebugUnitTest
 ```
 
 Create a debug APK:
 
 ```cmd
-gradlew.bat assembleDebug
+gradlew.bat assembleGithubDebug
 ```
 
-Start the configured Android emulator:
-
-```cmd
-start-emulator.cmd
-```
-
-The launcher performs a cold boot and skips the saved Quick Boot snapshot. To reset the AVD to
-its factory state, removing installed apps, settings, and emulator data, run:
-
-```cmd
-start-emulator.cmd /wipe
-```
+Use a connected Android device or an SDK-managed emulator to install the APK.
 
 Output:
 
 ```text
-app\build\outputs\apk\debug\app-debug.apk
+app\build\outputs\apk\github\debug\app-github-debug.apk
 ```
 
-Create a signed Google Play Store upload bundle after exporting the four signing variables described below:
+Create a signed Google Play upload bundle using the signing environment or an interactive password prompt:
 
 ```cmd
 npm run build:aab
@@ -80,26 +69,28 @@ npm run build:aab
 Output:
 
 ```text
-app\build\outputs\bundle\release\app-release.aab
+app\build\outputs\bundle\playRelease\app-play-release.aab
 ```
 
 ## Release Signing and CI
 
 Debug APKs are signed with the machine-specific Android debug key and can be installed for development. Debug APKs built on different machines generally cannot update each other. Release builds fail unless every signing credential is present.
 
-Generate and retain a private release/upload key outside the repository:
+The app has two distribution flavors. **github** includes the APK updater and its installation permission; **play** opens the Google Play listing and contains no APK-downloading/installation code or FileProvider. Both include offline release notes. Their application ID and version are shared; signing keys determine whether one installed build can update another.
+
+Generate and retain a private release/upload key outside the repository, or use your existing key without regenerating it:
 
 ```cmd
-keytool -genkeypair -keystore local-music-release.p12 -storetype PKCS12 -alias local-music -keyalg RSA -keysize 4096 -validity 10000
+mkdir "%USERPROFILE%\.local-music"
+keytool -genkeypair -keystore "%USERPROFILE%\.local-music\release.p12" -storetype PKCS12 -alias local-music -keyalg RSA -keysize 4096 -validity 10000
+npm run configure:signing -- "%USERPROFILE%\.local-music\release.p12" local-music
 ```
 
-For local AAB builds, place the ignored keystore at `.github/local-music-release.p12`, then configure this clone once:
+Configuration saves only the external path and alias in clone-local Git metadata. It never stores a password. Interactive builds prompt without echo; unattended builds must supply `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` in the environment. CI can supply `ANDROID_KEYSTORE_BASE64` instead of the path. Passwords are passed to Gradle through its environment, never process command arguments.
 
-```powershell
-npm run configure:signing
-```
+If this clone used the old plaintext-password setup, first move the existing keystore to a private directory outside the checkout, then run `configure:signing` with that path. Successful explicit reconfiguration removes the obsolete `localmusic.signing.password` entry without reading it. Builds no longer read that entry. Existing keys/configuration are not moved or deleted automatically.
 
-The setup command prompts for the shared PKCS#12 keystore/key password without echoing it and stores the path, alias, and password in this clone's plain-text `.git/config`. Protect access to the workstation and repository directory. Run `npm run build:aab` to execute unit tests and build the signed bundle.
+Run `npm run build:aab` for the signed Play bundle, or `npm run build:aab -- assembleGithubRelease` for the signed GitHub APK at `app/build/outputs/apk/github/release/app-github-release.apk`. The legacy arguments `assembleRelease` and `bundleRelease` map to these two tasks. Generic Gradle release packaging fails without signing credentials; the isolated benchmark variant uses debug signing.
 
 GitHub Actions continues to use `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` repository secrets. The npm script detects the complete CI environment, decodes the keystore into a temporary directory, and removes it afterward. Tagged builds fail if signing secrets are incomplete. Trusted non-tag builds produce a signed release APK when secrets are available; pull requests or runs without secrets produce a development debug APK.
 
@@ -109,11 +100,11 @@ Keep the keystore and passwords private and backed up; they are required for app
 
 Once `.github/workflows/release.yml` and its helper scripts are on `main`, open **Actions → Release Android APK → Run workflow** in GitHub. Select the **main** branch and choose **minor** or **major**. The workflow checks out the current remote `main` when it starts. For the current version `0.1.0`, minor produces `0.2.0` and major produces `1.0.0`; both increment Android's `versionCode` by one and reset the patch number to zero.
 
-The workflow requires the same four repository secrets already used by signed CI builds: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Its jobs request `contents: write` on the automatic `GITHUB_TOKEN` to push the version commit/tag and create the Release. No personal token is needed with the current unprotected `main`; any future branch or tag rules must allow this workflow's writes.
+The workflow requires the same four repository secrets already used by signed CI builds: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Its jobs request `contents: write` on the automatic `GITHUB_TOKEN` to push the version commit/tag and create the Release. No personal token is needed; repository branch and tag rules must allow this workflow's writes.
 
 The workflow adds a section such as `## 0.2.0 (minor release)` to the top of `CHANGELOG.md`, below its title. It lists commit subjects and short hashes in chronological order since the previous stable `vX.Y.Z` tag on main's first-parent history, or all commits for the first release. Older changelog sections are preserved. The version changes and changelog are committed together before the build, so the tag contains the release's own history.
 
-The workflow runs the release-helper and Android unit tests, builds a signed release APK, checks its version metadata, and saves a 30-day Actions artifact. It then atomically pushes the version commit to `main` and creates an annotated `vX.Y.Z` tag. A separate publication job attaches `local-music-vX.Y.Z.apk` to a draft GitHub Release and publishes it as the latest release after upload succeeds. APKs are Release assets associated with a tag; Git tags themselves do not store assets. The release remains available independently of Actions artifact retention. This workflow publishes the APK only; the existing tag-triggered CI still builds APK and AAB when a tag is pushed manually.
+The workflow runs the release-helper and both distribution variants' Android unit tests, builds a signed GitHub release APK, checks its version metadata, and saves a 30-day Actions artifact. It then atomically pushes the version commit to `main` and creates an annotated `vX.Y.Z` tag. A separate publication job attaches `local-music-vX.Y.Z.apk` to a draft GitHub Release and publishes it as the latest release after upload succeeds. APKs are Release assets associated with a tag; Git tags themselves do not store assets. The release remains available independently of Actions artifact retention. This workflow publishes the APK only; the existing tag-triggered CI still builds APK and AAB when a tag is pushed manually.
 
 If the build fails, no version change or tag is pushed. If `main` changes during the build, the workflow stops instead of publishing an APK from an outdated checkout; start a new run to include current `main`. Release runs are serialized, and existing tags are never overwritten. Pushes using `GITHUB_TOKEN` do not trigger another CI run, so this workflow performs its own tests and build.
 
@@ -122,15 +113,21 @@ If **Publish GitHub Release** fails after the commit/tag were pushed, use **Re-r
 Test the release helpers locally without changing the app version or changelog:
 
 ```sh
-node --test scripts/release-version.test.mjs scripts/release-changelog.test.mjs
+node --test scripts/release-version.test.mjs scripts/release-changelog.test.mjs scripts/signing-input.test.mjs
 ```
+
+## Build Dependency Review
+
+GitHub Actions references are pinned to reviewed commit SHAs and the Gradle wrapper checks its distribution SHA-256. Dependabot proposes weekly Actions and Gradle updates. Gradle dependency verification metadata pins resolved artifacts; review checksum changes alongside any dependency update, including both app flavors, their tests, and the benchmark module. Regenerate metadata only for an intentional dependency change, then rerun the normal build with verification enabled. Do not disable verification to bypass an unexpected mismatch.
 
 ## Development Notes
 
-- Settings → About includes **What's new**, which displays the installed app's bundled changelog with GitHub-flavoured Markdown, and **Check for updates**, which checks published stable GitHub Releases. A newer release with the expected APK changes the action to **Install vX.Y.Z**. Android's per-app installation permission screen is opened when needed, followed by the standard package installer for confirmation. Updates must use the same application identity and compatible signing key; GitHub release APKs cannot replace differently signed debug or store builds.
+- Settings → About includes **What's new**, which displays the installed app's bundled changelog with GitHub-flavoured Markdown, and a distribution-specific update action. GitHub builds offer **Check for updates**, which checks published stable GitHub Releases. Play builds open Google Play and never request permission to install unknown apps. A newer release with the expected APK changes the action to **Install vX.Y.Z**. Android's per-app installation permission screen is opened when needed, followed by the standard package installer for confirmation. Updates must use the same application identity and compatible signing key; GitHub release APKs cannot replace differently signed debug or store builds.
 - Local files remain the primary library. Online radio streams may be played locally and handed to compatible Google Cast devices; local files are not exposed or served over the LAN.
 - Google Play services Cast framework is a narrow exception to the project's open-source dependency preference because Citation Oasis discovery and control require the official sender SDK.
 - Missing artwork may optionally use MusicBrainz and Cover Art Archive only after embedded, `folder.jpg`, `cover.jpg`, and cached artwork are unavailable. The setting is enabled by default and can be disabled in Settings. Artist and album metadata is sent to those services for lookup; successful images are stored in the app cache and no audio or library data is uploaded or streamed.
 - MediaStore and Storage Access Framework scanning should be implemented behind `MusicRepository`.
 - UI classes must not access MediaStore directly.
 - Keep feature increments small, documented, tested where practical, and buildable.
+
+The dependency checksum baseline is generated from the resolved graph, with representative artifacts checked against upstream repositories. It is not an exhaustive independent provenance or vulnerability audit; review future verification-metadata changes explicitly.

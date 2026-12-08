@@ -29,31 +29,11 @@ internal data class AppUpdateState(
 internal class AppUpdateViewModel(
     private val repository: ReleaseRepository,
     private val downloader: ApkDownloader,
-    private val installedVersion: String,
-    private val readChangelog: suspend () -> String
+    private val installedVersion: String
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(AppUpdateState())
     val state = mutableState.asStateFlow()
-    private val mutableNotes = MutableStateFlow<String?>(null)
-    val notes = mutableNotes.asStateFlow()
-    private var loadingNotes = false
     private var downloadedApk: File? = null
-
-    fun loadNotes() {
-        if (loadingNotes || mutableNotes.value != null) return
-        loadingNotes = true
-        viewModelScope.launch {
-            try {
-                mutableNotes.value = releaseNotesForVersion(readChangelog(), installedVersion)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                mutableNotes.value = "Changes could not be loaded."
-            } finally {
-                loadingNotes = false
-            }
-        }
-    }
 
     fun checkForUpdates() {
         if (mutableState.value.busy) return
@@ -160,9 +140,3 @@ internal class AppUpdateViewModel(
     }
 }
 
-internal fun releaseNotesForVersion(changelog: String, version: String): String {
-    val heading = Regex("(?m)^##[ \\t]+v?${Regex.escape(version)}(?:[ \\t].*)?\\r?$").find(changelog)
-        ?: return changelog.trim().ifBlank { "No release notes are available." }
-    val nextHeading = Regex("(?m)^##[ \\t]+").find(changelog, heading.range.last + 1)
-    return changelog.substring(heading.range.first, nextHeading?.range?.first ?: changelog.length).trim()
-}

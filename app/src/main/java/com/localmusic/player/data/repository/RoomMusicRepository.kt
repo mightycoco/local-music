@@ -6,6 +6,7 @@ import androidx.paging.PagingData
 import androidx.paging.map
 import com.localmusic.player.data.database.SongDao
 import com.localmusic.player.data.database.SongEntity
+import com.localmusic.player.data.database.SQL_BATCH_SIZE
 import com.localmusic.player.data.database.toSqlQuery
 import com.localmusic.player.data.database.toFacetSqlQuery
 import com.localmusic.player.data.database.toDomain
@@ -25,6 +26,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private val nextScanGeneration = AtomicLong(System.currentTimeMillis())
 
@@ -35,8 +38,11 @@ class RoomMusicRepository(
     private val safFolderSourceStore: SafFolderSourceStore? = null,
     private val persistSafFolderPermission: suspend (String) -> Unit = {},
     private val duplicateSongResolver: DuplicateSongResolver = DuplicateSongResolver(),
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val refreshState: LibraryRefreshState? = null,
+    private val nowMillis: () -> Long = System::currentTimeMillis
 ) : MusicRepository {
+    private val refreshMutex = Mutex()
     override fun observeLibrary(query: LibraryQuery): Flow<List<Song>> =
         songDao.observeSongs(query.toSqlQuery()).map { entities -> entities.map { it.toDomain() } }
 
@@ -59,34 +65,65 @@ class RoomMusicRepository(
         }
 
     override suspend fun songsByUris(uris: List<String>): List<Song> =
-        withContext(ioDispatcher) { songDao.songsByUris(uris).map(SongEntity::toDomain) }
+        withContext(ioDispatcher) {
+            uris.distinct().chunked(SQL_BATCH_SIZE).flatMap { songDao.songsByUris(it) }.map(SongEntity::toDomain)
+        }
 
     override suspend fun songsByIds(ids: List<String>): List<Song> =
-        withContext(ioDispatcher) { songDao.songsByIds(ids).map(SongEntity::toDomain) }
-
-    override suspend fun refreshLibrary() =
         withContext(ioDispatcher) {
-            val scanResult = musicScanner.scan()
-            val scannedSongs = duplicateSongResolver.resolve(scanResult.songs)
-            val scannedEntities = scannedSongs.map { it.toEntity() }
-            songDao.replaceScannedLibrary(
-                songs = scannedEntities,
-                generation = nextScanGeneration.incrementAndGet(),
-                deleteMissing = scanResult.isComplete
-            )
+            ids.distinct().chunked(SQL_BATCH_SIZE).flatMap { songDao.songsByIds(it) }.map(SongEntity::toDomain)
         }
+
+    override suspend fun forEachSongBatch(consume: suspend (List<Song>) -> Unit) = withContext(ioDispatcher) {
+        var afterId = ""
+        while (true) {
+            val batch = songDao.exportBatch(afterId, SQL_BATCH_SIZE)
+            if (batch.isEmpty()) break
+            consume(batch.map(SongEntity::toDomain))
+            afterId = batch.last().id
+        }
+    }
+
+    override suspend fun recordPlayback(songId: String, playedAtEpochMillis: Long) =
+        withContext(ioDispatcher) { songDao.recordPlayback(songId, playedAtEpochMillis) }
+
+    override suspend fun refreshLibrary(force: Boolean) =
+        withContext(ioDispatcher) {
+            refreshMutex.withLock { refreshLocked(force) }
+        }
+
+    private suspend fun refreshLocked(force: Boolean) {
+        val token = musicScanner.changeToken()
+        val previous = refreshState?.read()
+        val age = previous?.let { nowMillis() - it.completedAtMillis }
+        // MediaStore generation tokens detect changes immediately. Sources without
+        // reliable tokens (SAF/older Android) get a bounded cache lifetime instead.
+        val maxAge = if (token != null) MAX_TOKEN_SCAN_AGE_MILLIS else MAX_FALLBACK_SCAN_AGE_MILLIS
+        if (!force && previous != null && age != null && age in 0 until maxAge &&
+            token == previous.sourceToken) return
+        val scanResult = musicScanner.scan()
+        val scannedEntities = duplicateSongResolver.resolve(scanResult.songs).map { it.toEntity() }
+        songDao.replaceScannedLibrary(scannedEntities, nextScanGeneration.incrementAndGet(), scanResult.isComplete)
+        if (scanResult.isComplete) {
+            // Store the token captured before scanning. A concurrent source change
+            // will then force the next refresh instead of being missed.
+            refreshState?.completed(LibraryRefreshSnapshot(nowMillis(), token))
+        }
+    }
 
     override suspend fun addFolderSource(folderUri: String) =
         withContext(ioDispatcher) {
-            persistSafFolderPermission(folderUri)
-            safFolderSourceStore?.add(folderUri)
-            refreshLibrary()
+            refreshMutex.withLock {
+                persistSafFolderPermission(folderUri)
+                safFolderSourceStore?.add(folderUri)
+                refreshLocked(force = true)
+            }
         }
 
     override suspend fun removeFolderSource(folderUri: String) =
         withContext(ioDispatcher) {
-            if (safFolderSourceStore?.remove(folderUri) == true) {
-                refreshLibrary()
+            refreshMutex.withLock {
+                if (safFolderSourceStore?.remove(folderUri) == true) refreshLocked(force = true)
             }
         }
 
@@ -133,26 +170,10 @@ class RoomMusicRepository(
 
 private const val LIBRARY_PREFETCH_DISTANCE = 20
 private const val LIBRARY_MAX_CACHED_SONGS = 500
+private const val MAX_TOKEN_SCAN_AGE_MILLIS = 24 * 60 * 60_000L
+private const val MAX_FALLBACK_SCAN_AGE_MILLIS = 15 * 60_000L
 
 private fun String.sha256(): String =
     MessageDigest.getInstance("SHA-256")
         .digest(toByteArray(Charsets.UTF_8))
         .joinToString(separator = "") { byte -> "%02x".format(byte) }
-
-internal fun List<SongEntity>.mergeRetainedState(
-    retainedEntities: List<SongEntity>
-): List<SongEntity> {
-    val retainedById = retainedEntities.associateBy { it.id }
-    return map { scanned ->
-        val retained = retainedById[scanned.id]
-        if (retained == null) {
-            scanned
-        } else {
-            scanned.copy(
-                playCount = retained.playCount,
-                lastPlayedEpochMillis = retained.lastPlayedEpochMillis,
-                isFavourite = retained.isFavourite
-            )
-        }
-    }
-}

@@ -31,6 +31,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -41,6 +43,7 @@ import com.localmusic.player.playlist.M3uPlaylist
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
 internal fun EmptyState(title: String, message: String, modifier: Modifier = Modifier) {
@@ -223,6 +226,17 @@ private fun SongList(
     playlists: List<M3uPlaylist>,
     actions: SongListActions
 ) {
+    val currentSongAt by rememberUpdatedState(songAt)
+    val currentArtworkRequest by rememberUpdatedState(actions.requestArtwork)
+    LaunchedEffect(listState, itemCount) {
+        snapshotFlow {
+            val visible = listState.layoutInfo.visibleItemsInfo.map { it.index }
+            val first = visible.firstOrNull() ?: 0
+            val last = visible.lastOrNull() ?: 0
+            (first.coerceAtLeast(0)..(last + 8).coerceAtMost(itemCount - 1))
+                .mapNotNull(currentSongAt)
+        }.distinctUntilChanged().collect { currentArtworkRequest(it) }
+    }
     if (isInitialLoad && itemCount == 0) {
         CircularProgressIndicator(modifier = modifier.padding(48.dp))
         return
@@ -340,7 +354,16 @@ private fun SongListItem(
     actions: SongListActions,
     onShowActions: (Song) -> Unit
 ) {
-    song ?: return
+    if (song == null) {
+        // Paging counts unloaded rows too. Keep their geometry so LazyColumn does
+        // not measure thousands of zero-height items while waiting for a page.
+        ListItem(
+            headlineContent = { Text("Loading…", maxLines = 1) },
+            supportingContent = { Text(" ", maxLines = 1) },
+            leadingContent = { ArtworkThumbnail(artworkUri = null) }
+        )
+        return
+    }
     ListItem(
         modifier =
             Modifier.combinedClickable(

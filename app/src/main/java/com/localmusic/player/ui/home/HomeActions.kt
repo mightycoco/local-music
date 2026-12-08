@@ -28,6 +28,7 @@ internal data class NavigationActions(
 @Immutable
 internal data class LibraryActions(
     val updateSearch: (String) -> Unit,
+    val refresh: () -> Unit,
     val selectFilter: (LibraryFilter) -> Unit,
     val selectBrowseValue: (String?) -> Unit,
     val selectSortOrder: (SortOrder) -> Unit,
@@ -41,7 +42,8 @@ internal data class SongActions(
     val playQueued: (Song) -> Unit,
     val toggleFavourite: (Song) -> Unit,
     val addToPlaylist: (Song, String) -> Unit,
-    val addToQueue: (Song) -> Unit
+    val addToQueue: (Song) -> Unit,
+    val requestArtwork: (List<Song>) -> Unit
 )
 
 @Immutable
@@ -50,7 +52,8 @@ internal data class SongListActions(
     val toggleFavourite: (Song) -> Unit,
     val createPlaylist: (String) -> Unit,
     val addToPlaylist: (Song, String) -> Unit,
-    val addToQueue: (Song) -> Unit
+    val addToQueue: (Song) -> Unit,
+    val requestArtwork: (List<Song>) -> Unit
 )
 
 internal fun SongActions.forList(
@@ -62,7 +65,8 @@ internal fun SongActions.forList(
         toggleFavourite = toggleFavourite,
         createPlaylist = createPlaylist,
         addToPlaylist = addToPlaylist,
-        addToQueue = addToQueue
+        addToQueue = addToQueue,
+        requestArtwork = requestArtwork
     )
 
 @Immutable
@@ -99,7 +103,8 @@ internal data class PlaylistEditorActions(
     val removeEntry: (M3uPlaylist, Int) -> Unit,
     val clear: (M3uPlaylist) -> Unit,
     val addStream: (M3uPlaylist, String) -> Unit,
-    val openRadioBrowser: () -> Unit
+    val openRadioBrowser: () -> Unit,
+    val requestArtwork: (List<String>) -> Unit
 )
 
 @Immutable

@@ -15,6 +15,28 @@ import org.junit.Test
 
 class ObserveSongsUseCaseTest {
     @Test
+    fun exportIncludesAllRepositoryBatchesAndSanitizesLabels() = runTest {
+        val songs = (1..1201).map { testSong("song-$it") }.toMutableList()
+        songs[0] = songs[0].copy(title = "First\nInjected", artist = "Artist\rName")
+        val repository = FakeMusicRepository(songs)
+        val output = StringBuilder()
+        ExportMusicLibraryUseCase(repository)(output)
+        assertEquals(1201, output.lines().count { it.startsWith("content://") })
+        assertEquals(listOf(500, 500, 201), repository.exportBatchSizes)
+        assertEquals(true, "Artist Name - First Injected" in output)
+        assertEquals(true, "content://media/song-1201" in output)
+    }
+
+    @Test
+    fun refreshPreservesAutomaticVersusForcedIntent() = runTest {
+        val repository = FakeMusicRepository(emptyList())
+        val refresh = RefreshMusicLibraryUseCase(repository)
+        refresh(force = false)
+        refresh()
+        assertEquals(listOf(false, true), repository.refreshes)
+    }
+
+    @Test
     fun observeLibraryDelegatesToRepository() = runTest {
         val expected =
             listOf(
@@ -110,6 +132,8 @@ class ObserveSongsUseCaseTest {
         var addedFolderUri: String? = null
         var removedFolderUri: String? = null
         var favouriteUpdate: Pair<String, Boolean>? = null
+        val refreshes = mutableListOf<Boolean>()
+        val exportBatchSizes = mutableListOf<Int>()
 
         override fun observeLibrary(query: LibraryQuery): Flow<List<Song>> = flowOf(songs)
 
@@ -123,7 +147,13 @@ class ObserveSongsUseCaseTest {
 
         override suspend fun songsByIds(ids: List<String>): List<Song> = emptyList()
 
-        override suspend fun refreshLibrary() = Unit
+        override suspend fun refreshLibrary(force: Boolean) { refreshes += force }
+
+        override suspend fun forEachSongBatch(consume: suspend (List<Song>) -> Unit) {
+            songs.chunked(500).forEach { exportBatchSizes += it.size; consume(it) }
+        }
+
+        override suspend fun recordPlayback(songId: String, playedAtEpochMillis: Long) = Unit
 
         override suspend fun addFolderSource(folderUri: String) {
             addedFolderUri = folderUri

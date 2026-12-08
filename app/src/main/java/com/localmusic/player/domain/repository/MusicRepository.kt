@@ -19,7 +19,12 @@ interface MusicRepository {
 
     suspend fun songsByIds(ids: List<String>): List<Song>
 
-    suspend fun refreshLibrary()
+    suspend fun refreshLibrary(force: Boolean = true)
+
+    /** Iterates the entire catalog without retaining it in UI state. */
+    suspend fun forEachSongBatch(consume: suspend (List<Song>) -> Unit)
+
+    suspend fun recordPlayback(songId: String, playedAtEpochMillis: Long)
 
     suspend fun addFolderSource(folderUri: String)
 

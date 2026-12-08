@@ -2,6 +2,11 @@
 
 ## 0.1.0 - Unreleased
 
+- Hardened startup and lifecycle ownership with a process-scoped database, lazy preview player, asynchronous Cast initialization, and cached library refreshes.
+- Fixed large-queue SQL limits, incomplete library exports, playlist save/delete/rename races, SAF duplicate detection, document error handling, playback history, audio focus, and headphone-disconnection behavior.
+- Separated playback position updates from structural UI projections, bounded visible artwork work, sized unloaded Paging rows to preserve list geometry, and preserved document/editor state across rotation.
+- Separated GitHub APK updates from Play builds, removed plaintext-password use from signing scripts, pinned release actions and Gradle distribution integrity, and bounded network operations.
+- Added production persistence/lifecycle regressions and an isolated Android startup/scroll benchmark module.
 - Added About actions for offline Markdown release notes and GitHub release checks, with verified APK downloads, installation-permission handling, and Android installer confirmation.
 - Extended the manual release workflow to prepend a minor/major changelog section listing the included commits and commit it with the app version update.
 - Added a manual GitHub release workflow with minor/major version selection, committed Android version updates, signed APK artifacts, atomic version tagging, and GitHub Release publication.

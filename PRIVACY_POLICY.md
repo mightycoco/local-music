@@ -45,7 +45,7 @@ Depending on your Android version and the features you use, Local Music may requ
 - **Bluetooth access:** To detect connected Bluetooth audio devices for optional Car Mode behavior. The app does not use Bluetooth data to track your location.
 - **Foreground media playback:** To continue playback and provide media controls while the app is in the background.
 - **Internet and network access:** For optional artwork lookup, online radio streams, Google Cast, and user-requested updates.
-- **Install unknown apps:** Only when you choose to install a GitHub update. Android controls this permission and asks you to confirm installation through its package installer.
+- **Install unknown apps (GitHub distribution only):** Only when you choose to install a GitHub update. Android controls this permission and asks you to confirm installation through its package installer. Google Play builds do not declare or request this permission.
 - **Notifications:** Where required by Android, to display playback controls and foreground playback status.
 
 You can revoke system permissions through Android Settings. Features that depend on a revoked permission may stop working.
@@ -77,7 +77,11 @@ Google's handling of information is governed by the [Google Privacy Policy](http
 
 ### GitHub updates
 
-When you choose **Check for updates**, the app requests public release information from GitHub. If you choose **Install**, it downloads the selected release APK from GitHub and its download infrastructure into private app cache storage. These requests send ordinary connection information such as your IP address and a client identifier; they do not send your music library or listening history. Update checks are manual and do not require a GitHub account. Downloaded APKs are checked before Android's installer is opened; older cached APKs are removed after a successful new download. **What's new** reads the changelog bundled with the installed app without a network request.
+In the GitHub distribution, when you choose **Check for updates**, the app requests public release information from GitHub. If you choose **Install**, it downloads the selected release APK from GitHub and its download infrastructure into private app cache storage. These requests send ordinary connection information such as your IP address and a client identifier; they do not send your music library or listening history. Update checks are manual and do not require a GitHub account. Downloaded APKs are checked before Android's installer is opened; older cached APKs are removed after a successful new download. **What's new** reads the changelog bundled with the installed app without a network request.
+
+### Google Play updates
+
+The Google Play distribution opens its store listing when you choose to check for updates. Google Play manages update delivery and installation under its own policies; this app variant does not download APKs from GitHub. Offline **What's new** is available in both distributions.
 
 ## Information Not Collected by the Developer
 

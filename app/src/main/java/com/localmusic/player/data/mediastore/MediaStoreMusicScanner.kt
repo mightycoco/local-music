@@ -1,6 +1,7 @@
 package com.localmusic.player.data.mediastore
 
 import android.content.ContentResolver
+import android.content.Context
 import android.content.ContentUris
 import android.database.Cursor
 import android.os.Build
@@ -9,12 +10,23 @@ import com.localmusic.player.domain.model.Song
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /** Scans Android MediaStore for supported local audio files. */
 class MediaStoreMusicScanner(
     private val contentResolver: ContentResolver,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val applicationContext: Context? = null
 ) : MusicScanner {
+    override suspend fun changeToken(): String? = withContext(ioDispatcher) {
+        val context = applicationContext ?: return@withContext null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@withContext null
+        MediaStore.getExternalVolumeNames(context).sorted().joinToString("|") { volume ->
+            "$volume:${MediaStore.getVersion(context, volume)}:${MediaStore.getGeneration(context, volume)}"
+        }
+    }
+
     override suspend fun scan(): MusicScanResult =
         withContext(ioDispatcher) {
             val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
@@ -25,8 +37,10 @@ class MediaStoreMusicScanner(
                     add(MediaStore.Audio.Media.TITLE)
                     add(MediaStore.Audio.Media.ARTIST)
                     add(MediaStore.Audio.Media.ALBUM)
-                    add(MediaStore.Audio.Media.GENRE)
-                    add(MediaStore.Audio.Media.ALBUM_ARTIST)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        add(MediaStore.Audio.Media.GENRE)
+                        add(MediaStore.Audio.Media.ALBUM_ARTIST)
+                    }
                     add(MediaStore.Audio.Media.COMPOSER)
                     add(MediaStore.Audio.Media.YEAR)
                     add(MediaStore.Audio.Media.DURATION)
@@ -54,6 +68,7 @@ class MediaStoreMusicScanner(
                     )
             cursor.use {
                 while (cursor.moveToNext()) {
+                    currentCoroutineContext().ensureActive()
                     val mimeType = cursor.string(MediaStore.MediaColumns.MIME_TYPE)
                     if (mimeType !in supportedMimeTypes) continue
 

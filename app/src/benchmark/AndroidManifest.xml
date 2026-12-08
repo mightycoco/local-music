@@ -1,0 +1,21 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application android:label="Local Music benchmark" tools:replace="android:label">
+        <profileable android:shell="true" />
+        <!-- This exported seeding entry point does not exist in debug/release APKs. -->
+        <activity
+            android:name="com.localmusic.player.benchmark.BenchmarkFixtureActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <provider
+            android:name="com.localmusic.player.benchmark.BenchmarkDocumentsProvider"
+            android:authorities="${applicationId}.benchmark.documents"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+    </application>
+</manifest>

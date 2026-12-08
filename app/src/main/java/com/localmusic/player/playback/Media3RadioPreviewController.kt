@@ -15,66 +15,53 @@ import com.localmusic.player.domain.repository.RadioPreviewController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Dedicated one-item player for auditioning a Radio Browser result. */
+/** Owns a lazy, reusable preview player until the ViewModel is disposed. */
 @UnstableApi
-class Media3RadioPreviewController(context: Context) : RadioPreviewController {
-    private val player =
-        ExoPlayer.Builder(context).build().apply {
-            setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .setUsage(C.USAGE_MEDIA)
-                    .build(),
-                true
-            )
-        }
+class Media3RadioPreviewController internal constructor(
+    private val createPlayer: () -> RadioPreviewPlayer
+) : RadioPreviewController {
+    constructor(context: Context) : this({ AndroidRadioPreviewPlayer(context.applicationContext) })
+
+    private var player: RadioPreviewPlayer? = null
+    private var closed = false
     private val _previewStation = MutableStateFlow<RadioStation?>(null)
     override val previewStation = _previewStation.asStateFlow()
     private val _previewError = MutableStateFlow<String?>(null)
     override val previewError = _previewError.asStateFlow()
 
-    init {
-        player.addListener(
-            object : Player.Listener {
-                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+    override fun play(station: RadioStation) {
+        if (closed) return
+        _previewError.value = null
+        _previewStation.value = station
+        try {
+            val activePlayer = player ?: createPlayer().also { created ->
+                player = created
+                created.onError = { error ->
                     _previewError.value = formatPlaybackError(error)
                     stop()
                 }
             }
-        )
-    }
-
-    override fun play(station: RadioStation) {
-        _previewError.value = null
-        _previewStation.value = station
-        try {
-            player.setMediaItem(
-                MediaItem.Builder()
-                    .setUri(station.streamUrl.toUri())
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(station.name)
-                            .setArtist("Online radio")
-                            .build()
-                    )
-                    .build()
-            )
-            player.prepare()
-            player.play()
-        } catch (error: Throwable) {
+            activePlayer.play(station)
+        } catch (error: Exception) {
             _previewError.value = formatPlaybackError(error)
             stop()
         }
     }
 
     override fun stop() {
-        player.stop()
-        player.clearMediaItems()
+        try {
+            player?.stop()
+        } catch (error: Exception) {
+            _previewError.value = formatPlaybackError(error)
+        }
         _previewStation.value = null
     }
 
     override fun close() {
-        player.release()
+        if (closed) return
+        closed = true
+        player?.let { it.onError = null; it.release() }
+        player = null
         _previewStation.value = null
         _previewError.value = null
     }
@@ -104,4 +91,47 @@ class Media3RadioPreviewController(context: Context) : RadioPreviewController {
             message
         }
     }
+}
+
+/** Narrow player boundary makes lazy creation, reuse and disposal testable without Android. */
+internal interface RadioPreviewPlayer {
+    var onError: ((Throwable) -> Unit)?
+    fun play(station: RadioStation)
+    fun stop()
+    fun release()
+}
+
+@UnstableApi
+private class AndroidRadioPreviewPlayer(context: Context) : RadioPreviewPlayer {
+    override var onError: ((Throwable) -> Unit)? = null
+    private val player = ExoPlayer.Builder(context)
+        .setAudioAttributes(
+            AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .setUsage(C.USAGE_MEDIA).build(), true
+        )
+        .setHandleAudioBecomingNoisy(true)
+        .build().apply {
+            addListener(object : Player.Listener {
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    onError?.invoke(error)
+                }
+            })
+        }
+
+    override fun play(station: RadioStation) {
+        player.setMediaItem(
+            MediaItem.Builder().setUri(station.streamUrl.toUri())
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(station.name)
+                    .setArtist("Online radio").build()).build()
+        )
+        player.prepare()
+        player.play()
+    }
+
+    override fun stop() {
+        player.stop()
+        player.clearMediaItems()
+    }
+
+    override fun release() = player.release()
 }

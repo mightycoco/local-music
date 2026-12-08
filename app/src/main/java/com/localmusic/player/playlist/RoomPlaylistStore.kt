@@ -30,4 +30,8 @@ class RoomPlaylistStore(
     override suspend fun delete(name: String) {
         playlistDao.delete(name)
     }
+
+    override suspend fun rename(oldName: String, playlist: M3uPlaylist) {
+        playlistDao.rename(oldName, PlaylistEntity(playlist.name, codec.export(playlist)))
+    }
 }

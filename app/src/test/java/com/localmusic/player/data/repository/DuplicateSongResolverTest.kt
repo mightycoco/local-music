@@ -8,6 +8,28 @@ class DuplicateSongResolverTest {
     private val resolver = DuplicateSongResolver()
 
     @Test
+    fun incompleteSafMetadataNeverCollapsesDifferentFiles() {
+        val first = song("first", dateAdded = 1).copy(fileName = "01.mp3", title = "01",
+            artist = "Unknown Artist", album = "Unknown Album", durationMillis = 0, sizeBytes = 100)
+        val second = first.copy(id = "second", uri = "content://tree/AlbumB/01.mp3", sizeBytes = 200)
+        assertEquals(2, resolver.resolve(listOf(first, second)).size)
+    }
+
+    @Test
+    fun caseSensitiveDocumentUrisRemainDistinct() {
+        val first = song("a", dateAdded = 1).copy(uri = "content://tree/A.mp3", durationMillis = 0)
+        val second = first.copy(id = "b", uri = "content://tree/a.mp3")
+        assertEquals(2, resolver.resolve(listOf(first, second)).size)
+    }
+
+    @Test
+    fun differentSizedRecordingsWithSameTagsRemainDistinct() {
+        val first = song("a", dateAdded = 1)
+        val second = first.copy(id = "b", uri = "content://music/b", sizeBytes = first.sizeBytes + 1)
+        assertEquals(2, resolver.resolve(listOf(first, second)).size)
+    }
+
+    @Test
     fun resolveKeepsNewestSongWhenMetadataMatches() {
         val older = song(id = "older", dateAdded = 10)
         val newer = song(id = "newer", dateAdded = 20)

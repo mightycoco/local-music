@@ -2,25 +2,32 @@ package com.localmusic.player.cast
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import androidx.core.view.doOnAttach
+import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.CastStatusCodes
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaMetadata
 import com.google.android.gms.cast.MediaStatus
 import com.google.android.gms.cast.framework.CastContext
+import com.google.android.gms.cast.framework.CastButtonFactory
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
+import com.google.android.gms.cast.framework.SessionManager
 import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.google.android.gms.common.images.WebImage
 import com.localmusic.player.domain.model.RemoteStreamRoute
 import com.localmusic.player.domain.model.RemoteStreamStatus
 import com.localmusic.player.domain.model.Song
+import java.util.concurrent.Executors
 
 /** Google SDK calls and callbacks stay on the main thread. */
 internal class GoogleCastConnection(context: Context) : CastConnection {
-    private val sessionManager = CastContext.getSharedInstance(context.applicationContext).sessionManager
-    private var activeSession: CastSession? = sessionManager.currentCastSession
+    private var sessionManager: SessionManager? = null
+    private var activeSession: CastSession? = null
     private var activeMedia: GoogleCastMediaConnection? = null
     private var ending = false
     private var closed = false
@@ -89,7 +96,25 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
     }
 
     init {
-        sessionManager.addSessionManagerListener(sessionListener, CastSession::class.java)
+        try {
+            CastContext.getSharedInstance(context.applicationContext, CAST_INITIALIZER)
+                .addOnSuccessListener { castContext ->
+                    if (!closed) {
+                        val manager = castContext.sessionManager
+                        sessionManager = manager
+                        activeSession = manager.currentCastSession
+                        manager.addSessionManagerListener(sessionListener, CastSession::class.java)
+                        // Restore receiver ownership even when the app starts with an active session.
+                        if (ending) manager.endCurrentSession(true)
+                        else if (connected) listener?.onConnected()
+                        else if (activeSession != null) listener?.onConnecting()
+                    }
+                }
+                .addOnFailureListener { error -> initializationFailed(error) }
+        } catch (error: Exception) {
+            // The controller installs its listener immediately after constructing this adapter.
+            Handler(Looper.getMainLooper()).post { initializationFailed(error) }
+        }
     }
 
     override fun endSession() {
@@ -98,7 +123,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
         detachMedia()
         // Ending the receiver application stops its audio too. Sending media STOP and
         // immediately disconnecting would race that asynchronous media command.
-        sessionManager.endCurrentSession(true)
+        sessionManager?.endCurrentSession(true)
     }
 
     override fun close() {
@@ -106,7 +131,8 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
         closed = true
         listener = null
         detachMedia()
-        sessionManager.removeSessionManagerListener(sessionListener, CastSession::class.java)
+        sessionManager?.removeSessionManagerListener(sessionListener, CastSession::class.java)
+        sessionManager = null
         activeSession = null
     }
 
@@ -116,6 +142,12 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
         activeSession = session
         ending = false
         listener?.onConnecting()
+    }
+
+    private fun initializationFailed(error: Exception) {
+        if (closed) return
+        Log.w(LOG_TAG, "Cast initialization failed", error)
+        listener?.onConnectionFailed("Cast is unavailable on this device. Try reopening the app.")
     }
 
     private fun sessionConnected(session: CastSession) {
@@ -240,3 +272,27 @@ private fun Song.toMediaInfo(): MediaInfo {
 }
 
 private const val LOG_TAG = "LocalMusicCast"
+private val CAST_INITIALIZER = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "LocalMusicCastInit").apply { isDaemon = true }
+}
+
+/** The route button must not fall back to synchronous Cast initialization during composition. */
+internal fun configureCastButton(context: Context, button: MediaRouteButton) {
+    button.isEnabled = false
+    try {
+        CastContext.getSharedInstance(context.applicationContext, CAST_INITIALIZER)
+            .addOnSuccessListener {
+                button.doOnAttach {
+                    try {
+                        CastButtonFactory.setUpMediaRouteButton(context, button)
+                        button.isEnabled = true
+                    } catch (error: Exception) {
+                        Log.w(LOG_TAG, "Cast button initialization failed", error)
+                    }
+                }
+            }
+            .addOnFailureListener { error -> Log.w(LOG_TAG, "Cast button unavailable", error) }
+    } catch (error: Exception) {
+        Log.w(LOG_TAG, "Cast button unavailable", error)
+    }
+}

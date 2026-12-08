@@ -24,11 +24,29 @@ class ObserveLibraryPageUseCase(private val repository: MusicRepository) {
 
 class GetSongsByUrisUseCase(private val repository: MusicRepository) {
     suspend operator fun invoke(uris: List<String>): List<Song> = repository.songsByUris(uris)
+
+    /** Reconnects service-owned queue IDs to metadata after an Activity/ViewModel restart. */
+    suspend fun byIds(ids: List<String>): List<Song> = repository.songsByIds(ids)
 }
 
 /** Refreshes local music metadata from configured device sources. */
 class RefreshMusicLibraryUseCase(private val repository: MusicRepository) {
-    suspend operator fun invoke() = repository.refreshLibrary()
+    suspend operator fun invoke(force: Boolean = true) = repository.refreshLibrary(force)
+}
+
+/** Streams the whole persisted library, independent of the visible paging window. */
+class ExportMusicLibraryUseCase(private val repository: MusicRepository) {
+    suspend operator fun invoke(output: Appendable) {
+        output.appendLine("#EXTM3U")
+        repository.forEachSongBatch { songs ->
+            songs.forEach { song ->
+                val artist = song.artist.replace('\n', ' ').replace('\r', ' ')
+                val title = song.title.replace('\n', ' ').replace('\r', ' ')
+                output.appendLine("#EXTINF:${song.durationMillis / 1000},$artist - $title")
+                output.appendLine(song.uri)
+            }
+        }
+    }
 }
 
 class AddFolderSourceUseCase(private val repository: MusicRepository) {

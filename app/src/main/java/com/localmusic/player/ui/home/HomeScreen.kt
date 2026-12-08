@@ -57,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
@@ -86,6 +87,9 @@ import com.localmusic.player.ui.theme.AppThemeMode
 import com.localmusic.player.ui.theme.UiAnimationTimings
 import java.io.Reader
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
+import com.localmusic.player.playlist.readPlaylistText
+import java.io.IOException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
@@ -151,50 +155,52 @@ fun HomeRoute(viewModel: HomeViewModel, uiState: HomeUiState) {
             contract = ActivityResultContracts.OpenDocumentTree()
         ) { folderUri ->
             folderUri ?: return@rememberLauncherForActivityResult
-            context.contentResolver.takePersistableUriPermission(
-                folderUri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
             viewModel.addFolderSource(folderUri.toString())
         }
     val playlistImportLauncher =
         rememberLauncherForActivityResult(contract = ActivityResultContracts.OpenDocument()) { playlistUri ->
             playlistUri ?: return@rememberLauncherForActivityResult
-            val name =
-                context.contentResolver.query(playlistUri, null, null, null, null)?.use { cursor ->
-                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (cursor.moveToFirst() && index >= 0) cursor.getString(index)
-                    else null
-                }
-                    ?: "Imported Playlist"
             coroutineScope.launch {
-                val content =
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver
-                            .openInputStream(playlistUri)
-                            ?.bufferedReader()
-                            ?.use { it.readTextLimited(MAX_PLAYLIST_IMPORT_CHARS) }
-                            .orEmpty()
+                operationResult {
+                    val (name, content) = withContext(Dispatchers.IO) {
+                        val name = context.contentResolver.query(
+                            playlistUri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        } ?: "Imported Playlist"
+                        val content = context.contentResolver.openInputStream(playlistUri)
+                            ?.bufferedReader()?.use { it.readPlaylistText() }
+                            ?: throw IOException("Could not open the selected playlist")
+                        name to content
                     }
-                viewModel.importPlaylist(name, content)
+                    viewModel.importPlaylist(name, content)
+                }.onFailure(viewModel::reportOperationError)
             }
         }
-    var playlistToExport by remember { mutableStateOf<M3uPlaylist?>(null) }
-    val playlistExportLauncher =
-        rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.CreateDocument("audio/x-mpegurl")
-        ) { playlistUri ->
-            val playlist = playlistToExport
-            if (playlistUri != null && playlist != null) {
-                coroutineScope.launch(Dispatchers.IO) {
-                    context.contentResolver
-                        .openOutputStream(playlistUri)
-                        ?.bufferedWriter()
-                        ?.use { writer -> M3uPlaylistCodec().write(playlist, writer) }
+    var playlistToExport by rememberSaveable { mutableStateOf<String?>(null) }
+    var exportWholeLibrary by rememberSaveable { mutableStateOf(false) }
+    val playlistExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("audio/x-mpegurl")
+    ) { uri ->
+        val wholeLibrary = exportWholeLibrary
+        val playlist = uiState.importedPlaylists.firstOrNull { it.name == playlistToExport }
+        playlistToExport = null
+        exportWholeLibrary = false
+        if (uri != null) coroutineScope.launch {
+            operationResult {
+                withContext(Dispatchers.IO) {
+                    val output = context.contentResolver.openOutputStream(uri)
+                        ?: throw IOException("Could not open the export destination")
+                    output.bufferedWriter().use { writer ->
+                        if (wholeLibrary) viewModel.writeLibraryPlaylist(writer)
+                        else M3uPlaylistCodec().write(
+                            playlist ?: throw IOException("The selected playlist is no longer available"), writer
+                        )
+                    }
                 }
-            }
-            playlistToExport = null
+            }.onFailure(viewModel::reportOperationError)
         }
+    }
 
     LaunchedEffect(hasAudioPermission) {
         yield()
@@ -334,6 +340,7 @@ fun HomeRoute(viewModel: HomeViewModel, uiState: HomeUiState) {
             library =
                 LibraryActions(
                     updateSearch = viewModel::updateSearchQuery,
+                    refresh = { viewModel.refreshLibrary() },
                     selectFilter = viewModel::selectFilter,
                     selectBrowseValue = viewModel::selectBrowseValue,
                     selectSortOrder = viewModel::selectSortOrder,
@@ -346,7 +353,8 @@ fun HomeRoute(viewModel: HomeViewModel, uiState: HomeUiState) {
                     playQueued = viewModel::playQueuedSong,
                     toggleFavourite = viewModel::toggleFavourite,
                     addToPlaylist = viewModel::addSongToPlaylist,
-                    addToQueue = viewModel::addSongToQueue
+                    addToQueue = viewModel::addSongToQueue,
+                    requestArtwork = viewModel::requestArtwork
                 ),
             playlists =
                 PlaylistFeatureActions(
@@ -373,15 +381,13 @@ fun HomeRoute(viewModel: HomeViewModel, uiState: HomeUiState) {
                                 )
                             },
                             exportLibrary = {
-                                playlistToExport =
-                                    M3uPlaylist(
-                                        name = "Local Music Library",
-                                        entries = uiState.songs.map { it.toM3uEntry() }
-                                    )
+                                exportWholeLibrary = true
+                                playlistToExport = null
                                 playlistExportLauncher.launch("local-music-library.m3u")
                             },
                             exportPlaylist = { playlist ->
-                                playlistToExport = playlist
+                                exportWholeLibrary = false
+                                playlistToExport = playlist.name
                                 playlistExportLauncher.launch("${playlist.name}.m3u")
                             }
                         ),
@@ -393,7 +399,8 @@ fun HomeRoute(viewModel: HomeViewModel, uiState: HomeUiState) {
                             removeEntry = viewModel::removePlaylistEntry,
                             clear = viewModel::clearPlaylist,
                             addStream = viewModel::addStreamToPlaylist,
-                            openRadioBrowser = viewModel::openRadioBrowser
+                            openRadioBrowser = viewModel::openRadioBrowser,
+                            requestArtwork = viewModel::requestPlaylistArtwork
                         ),
                     nowPlaying =
                         NowPlayingPlaylistActions(
@@ -445,6 +452,7 @@ fun HomeRoute(viewModel: HomeViewModel, uiState: HomeUiState) {
 
     HomeScreen(
         uiState = uiState,
+        playbackPosition = viewModel.playbackPosition,
         librarySongs = librarySongs,
         hasAudioPermission = hasAudioPermission,
         playbackActions = playbackActions,
@@ -452,24 +460,11 @@ fun HomeRoute(viewModel: HomeViewModel, uiState: HomeUiState) {
     )
 }
 
-private fun Reader.readTextLimited(maxCharacters: Int): String {
-    val output = StringBuilder(minOf(maxCharacters, DEFAULT_PLAYLIST_BUFFER_CHARS))
-    val buffer = CharArray(DEFAULT_PLAYLIST_BUFFER_CHARS)
-    while (true) {
-        val read = read(buffer)
-        if (read < 0) return output.toString()
-        require(output.length + read <= maxCharacters) { "Playlist file is too large" }
-        output.append(buffer, 0, read)
-    }
-}
-
-private const val MAX_PLAYLIST_IMPORT_CHARS = 4 * 1024 * 1024
-private const val DEFAULT_PLAYLIST_BUFFER_CHARS = 8 * 1024
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeScreen(
     uiState: HomeUiState,
+    playbackPosition: StateFlow<PlaybackPositionState>,
     librarySongs: LazyPagingItems<Song>,
     hasAudioPermission: Boolean,
     playbackActions: PlaybackActions,
@@ -480,8 +475,8 @@ internal fun HomeScreen(
         uiState.selectedScreen != HomeScreenDestination.NowPlaying &&
                 uiState.selectedScreen != HomeScreenDestination.RadioBrowser
     val screenSwipeThreshold = with(LocalDensity.current) { 72.dp.toPx() }
-    var playlistEditorName by remember { mutableStateOf<String?>(null) }
-    var playlistEditorReturnDestination by remember {
+    var playlistEditorName by rememberSaveable { mutableStateOf<String?>(null) }
+    var playlistEditorReturnDestination by rememberSaveable {
         mutableStateOf(HomeScreenDestination.Playlists)
     }
 
@@ -526,7 +521,7 @@ internal fun HomeScreen(
                             song = nowPlayingSong,
                             artworkUri = uiState.artworkBySongId[nowPlayingSong.id],
                             isPlaying = uiState.isPlaying,
-                            progress = uiState.playbackProgress,
+                            playbackPosition = playbackPosition,
                             isCarMode = uiState.isCarMode,
                             onOpenNowPlaying = {
                                 appActions.navigation.selectScreen(
@@ -673,6 +668,7 @@ internal fun HomeScreen(
                         HomeScreenDestination.NowPlaying ->
                             NowPlayingContent(
                                 uiState = uiState,
+                                playbackPosition = playbackPosition,
                                 playbackActions = playbackActions,
                                 songActions = appActions.songs,
                                 playlistActions = appActions.playlists,

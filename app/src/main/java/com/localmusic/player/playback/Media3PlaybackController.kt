@@ -35,12 +35,14 @@ class Media3PlaybackController(
             var controller: MediaController? = null
             var listener: Player.Listener? = null
             val visualizerLevels = AtomicReference<List<Float>>(emptyList())
+            val queue = PlaybackQueueSnapshotCache()
 
             fun emitSnapshot() {
                 controller?.let { mediaController ->
                     trySend(
                         mediaController.toPlaybackSnapshot(
-                            visualizerLevels.get()
+                            visualizerLevels.get(),
+                            queue.get(mediaController.mediaItemCount) { mediaController.queueSongIds() }
                         )
                     )
                 }
@@ -55,6 +57,7 @@ class Media3PlaybackController(
                             player: Player,
                             events: Player.Events
                         ) {
+                            if (events.contains(Player.EVENT_TIMELINE_CHANGED)) queue.invalidate()
                             emitSnapshot()
                         }
 
@@ -246,11 +249,12 @@ class Media3PlaybackController(
         SessionToken(context, ComponentName(context, LocalMusicPlaybackService::class.java))
 
     private fun MediaController.toPlaybackSnapshot(
-        visualizerLevels: List<Float>
+        visualizerLevels: List<Float>,
+        queueIds: List<String>
     ): PlaybackSnapshot =
         PlaybackSnapshot(
             songId = currentMediaItem?.mediaId,
-            queueSongIds = queueSongIds(),
+            queueSongIds = queueIds,
             title = mediaMetadata.title?.toString(),
             artist = mediaMetadata.artist?.toString(),
             isPlaying = isPlaying,

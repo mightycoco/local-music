@@ -1,99 +1,25 @@
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, relative, resolve, isAbsolute } from "node:path";
 import { spawnSync } from "node:child_process";
-import { createInterface } from "node:readline/promises";
 
-const keystorePath = ".github/local-music-release.p12";
-const keyAlias = "local-music";
-const absoluteKeystorePath = resolve(process.cwd(), keystorePath);
-
-if (!existsSync(absoluteKeystorePath)) {
-    console.error(`Signing keystore was not found: ${absoluteKeystorePath}`);
-    process.exit(1);
+// Only non-secret metadata is persisted. Passwords are requested for each build.
+const args = process.argv.slice(2);
+if (args.length > 2) throw new Error("Usage: npm run configure:signing -- [keystore-path] [key-alias]");
+const keystorePath = resolve(args[0] || join(homedir(), ".local-music", "release.p12"));
+const keyAlias = args[1] || "local-music";
+if (!existsSync(keystorePath)) throw new Error(`Signing keystore was not found: ${keystorePath}`);
+const relativePath = relative(realpathSync(process.cwd()), realpathSync(keystorePath));
+if (!isAbsolute(relativePath) && relativePath !== ".." && !relativePath.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`)) {
+    throw new Error("Keep the signing keystore outside the repository, then configure its external path.");
 }
-
-if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    console.error("Run this command in an interactive terminal.");
-    process.exit(1);
+function git(args, allowed = [0]) {
+    const result = spawnSync("git", args, { stdio: "ignore", windowsHide: true });
+    if (result.error || !allowed.includes(result.status)) throw new Error("Could not update local signing metadata.");
 }
-
-function runGitConfig(name, value) {
-    const result = spawnSync(
-        "git",
-        ["config", "--local", "--replace-all", name, value],
-        {
-            cwd: process.cwd(),
-            stdio: ["ignore", "inherit", "inherit"],
-            windowsHide: true,
-        },
-    );
-    if (result.error) {
-        throw result.error;
-    }
-    if (result.status !== 0) {
-        throw new Error(`git config failed for ${name}`);
-    }
-}
-
-async function readHidden(prompt) {
-    process.stdout.write(prompt);
-    process.stdin.setRawMode(true);
-    process.stdin.resume();
-    process.stdin.setEncoding("utf8");
-
-    return new Promise((resolvePassword, reject) => {
-        let password = "";
-
-        function finish() {
-            process.stdin.setRawMode(false);
-            process.stdin.pause();
-            process.stdin.removeListener("data", onData);
-            process.stdout.write("\n");
-            resolvePassword(password);
-        }
-
-        function onData(character) {
-            if (character === "\u0003") {
-                process.stdin.setRawMode(false);
-                process.stdin.pause();
-                process.stdout.write("\n");
-                reject(new Error("Configuration cancelled."));
-                return;
-            }
-            if (character === "\r" || character === "\n") {
-                finish();
-                return;
-            }
-            if (character === "\u007f" || character === "\b") {
-                password = password.slice(0, -1);
-                return;
-            }
-            password += character;
-        }
-
-        process.stdin.on("data", onData);
-    });
-}
-
-const readline = createInterface({ input: process.stdin, output: process.stdout });
-
-try {
-    readline.close();
-    const password = await readHidden("Keystore password: ");
-    if (!password) {
-        throw new Error("The keystore password cannot be empty.");
-    }
-    const confirmation = await readHidden("Confirm password: ");
-    if (password !== confirmation) {
-        throw new Error("The passwords do not match.");
-    }
-
-    runGitConfig("localmusic.signing.keystorePath", keystorePath);
-    runGitConfig("localmusic.signing.keyAlias", keyAlias);
-    runGitConfig("localmusic.signing.password", password);
-    console.log("Local signing configuration saved in .git/config.");
-    console.log("Run npm run build:aab to build the signed release bundle.");
-} catch (error) {
-    console.error(error.message);
-    process.exitCode = 1;
-}
+git(["config", "--local", "--replace-all", "localmusic.signing.keystorePath", keystorePath]);
+git(["config", "--local", "--replace-all", "localmusic.signing.keyAlias", keyAlias]);
+// Explicit reconfiguration removes the obsolete plaintext password without reading it.
+git(["config", "--local", "--unset-all", "localmusic.signing.password"], [0, 5]);
+console.log("Saved the external keystore path and alias. No password is stored.");
+console.log("Builds accept signing environment variables or prompt for passwords in an interactive terminal.");

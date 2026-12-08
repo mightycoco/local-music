@@ -26,7 +26,8 @@ class EmbeddedArtworkExtractor(
 
     /** Resolves embedded, sibling, and previously downloaded artwork without using the network. */
     fun localArtworkFor(song: Song): Uri? {
-        val key = lookup.cacheKey(song)
+        val key = lookup.sourceCacheKey(song)
+        cache.get(key)?.let { return it }
         embeddedArtwork(song)?.let {
             return cache.put(key, it)
         }
@@ -36,7 +37,7 @@ class EmbeddedArtworkExtractor(
         siblingArtwork(song, "cover.jpg")?.let {
             return cache.put(key, it)
         }
-        return cache.get(key)
+        return cache.get(lookup.cacheKey(song))
     }
 
     /**

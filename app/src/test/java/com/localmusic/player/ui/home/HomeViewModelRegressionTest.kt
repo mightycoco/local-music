@@ -1,0 +1,234 @@
+package com.localmusic.player.ui.home
+
+import androidx.lifecycle.ViewModelStore
+import androidx.paging.PagingData
+import com.localmusic.player.domain.model.*
+import com.localmusic.player.domain.repository.*
+import com.localmusic.player.domain.usecase.*
+import com.localmusic.player.playlist.*
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.*
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class HomeViewModelRegressionTest {
+    private val dispatcher = StandardTestDispatcher()
+    private val stores = mutableListOf<ViewModelStore>()
+
+    @Before fun mainDispatcher() = Dispatchers.setMain(dispatcher)
+    @After fun cleanup() { stores.forEach(ViewModelStore::clear); Dispatchers.resetMain() }
+
+    @Test fun startupReadFailureIsRecoverableUiState() = runTest(dispatcher) {
+        val fixture = fixture(store = FakePlaylistStore().apply { loadFailure = IOException("Storage unavailable") })
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.uiState.collect {} }
+        advanceUntilIdle()
+        assertEquals("Storage unavailable", fixture.model.uiState.value.refreshError)
+        fixture.model.createPlaylist("New playlist")
+        advanceUntilIdle()
+        assertTrue(fixture.model.uiState.value.importedPlaylists.any { it.name == "New playlist" })
+        assertTrue(fixture.playlists.values.containsKey("New playlist"))
+    }
+
+    @Test fun failedQueueRestorationDoesNotCrashViewModel() = runTest(dispatcher) {
+        val fixture = fixture(store = FakePlaylistStore(listOf(queue())), playback = FakePlayback().apply {
+            restorationFailure = IOException("Player unavailable")
+        })
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.uiState.collect {} }
+        advanceUntilIdle()
+        assertEquals("Player unavailable", fixture.model.uiState.value.refreshError)
+        fixture.model.selectScreen(HomeScreenDestination.Settings)
+        advanceUntilIdle()
+        assertEquals(HomeScreenDestination.Settings, fixture.model.uiState.value.selectedScreen)
+    }
+
+    @Test fun addStationStopsPreviewAndOwnerDisposalClosesItExactlyOnce() = runTest(dispatcher) {
+        val fixture = fixture(store = FakePlaylistStore(listOf(M3uPlaylist("Radio", emptyList()))))
+        advanceUntilIdle()
+        val station = RadioStation("station", "Radio", "https://example.com/live.mp3", null)
+        fixture.model.previewRadioStation(station)
+        fixture.model.addRadioStationToPlaylist(station, "Radio")
+        advanceUntilIdle()
+        assertEquals(1, fixture.preview.stops)
+        assertEquals(0, fixture.preview.closes)
+        fixture.model.previewRadioStation(station.copy(id = "another"))
+        assertEquals(2, fixture.preview.plays)
+        fixture.owner.clear()
+        assertEquals(1, fixture.preview.closes)
+        assertEquals(1, fixture.playback.closes)
+    }
+
+    @Test fun changesMadeWhileInitialReadWaitsSurviveLoading() = runTest(dispatcher) {
+        val old = M3uPlaylist("Old", emptyList())
+        val stored = FakePlaylistStore(listOf(old)).apply { loadGate = CompletableDeferred() }
+        val fixture = fixture(store = stored)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.uiState.collect {} }
+        runCurrent()
+        fixture.model.createPlaylist("New")
+        fixture.model.deletePlaylist(old)
+        runCurrent()
+        stored.loadGate!!.complete(Unit)
+        advanceUntilIdle()
+        val names = fixture.model.uiState.value.importedPlaylists.map { it.name }
+        assertTrue("New" in names)
+        assertFalse("Old" in names)
+        assertTrue(stored.values.containsKey("New"))
+        assertFalse(stored.values.containsKey("Old"))
+    }
+
+    @Test fun progressAndVisualizerTicksDoNotRebuildStructuralUiState() = runTest(dispatcher) {
+        val fixture = fixture()
+        val structural = mutableListOf<HomeUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.uiState.collect(structural::add) }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.playbackPosition.collect {} }
+        advanceUntilIdle()
+        val baseline = structural.size
+        repeat(10) { tick ->
+            fixture.playback.snapshots.value = PlaybackSnapshot(positionMillis = (tick + 1) * 100L,
+                durationMillis = 10_000, visualizerLevels = listOf(tick / 10f))
+            advanceUntilIdle()
+        }
+        assertEquals(baseline, structural.size)
+        assertEquals(0.1f, fixture.model.playbackPosition.value.progress)
+    }
+
+    @Test fun activeServiceQueueHydratesOffscreenSongsWithoutRestoration() = runTest(dispatcher) {
+        val offscreen = song().copy(id = "offscreen", title = "Already playing", uri = "content://music/offscreen")
+        val playback = FakePlayback().apply {
+            snapshots.value = PlaybackSnapshot(songId = offscreen.id, queueSongIds = listOf(offscreen.id), isPlaying = true)
+        }
+        val fixture = fixture(store = FakePlaylistStore(listOf(queue())), playback = playback,
+            repository = FakeRepository(listOf(offscreen)))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.uiState.collect {} }
+        advanceUntilIdle()
+        assertEquals(offscreen, fixture.model.uiState.value.nowPlayingSong)
+        assertEquals(listOf(offscreen), fixture.model.uiState.value.playbackQueue)
+        assertTrue(fixture.model.uiState.value.isPlaying)
+        assertEquals(0, playback.restorations)
+    }
+
+    @Test fun settingsNavigationRetainsLoadedPagingSnapshot() = runTest(dispatcher) {
+        val fixture = fixture()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.uiState.collect {} }
+        advanceUntilIdle()
+        val loaded = listOf(song())
+        fixture.model.updateLoadedLibrarySongs(loaded)
+        advanceUntilIdle()
+        fixture.model.selectScreen(HomeScreenDestination.Settings)
+        advanceUntilIdle()
+        fixture.model.selectScreen(HomeScreenDestination.Home)
+        advanceUntilIdle()
+        assertEquals(loaded, fixture.model.uiState.value.songs)
+        assertEquals(loaded, fixture.model.uiState.value.librarySongs)
+    }
+
+    private fun fixture(store: FakePlaylistStore = FakePlaylistStore(), playback: FakePlayback = FakePlayback(),
+        repository: FakeRepository = FakeRepository()): Fixture {
+        val preview = FakePreview()
+        val model = HomeViewModel(
+            library = LibraryDependencies(
+            observeLibraryPage = ObserveLibraryPageUseCase(repository),
+            getSongsByUris = GetSongsByUrisUseCase(repository),
+            exportMusicLibrary = ExportMusicLibraryUseCase(repository),
+            refreshMusicLibrary = RefreshMusicLibraryUseCase(repository),
+            addFolderSource = AddFolderSourceUseCase(repository),
+            removeFolderSource = RemoveFolderSourceUseCase(repository),
+            setFavourite = SetFavouriteUseCase(repository)),
+            radio = RadioDependencies(
+            importStreamSource = ImportStreamSourceUseCase(object : StreamSourceResolver {
+                override suspend fun resolve(sourceUrl: String) = emptyList<StreamStation>()
+            }, repository),
+            searchRadioStations = SearchRadioStationsUseCase(object : RadioStationDirectory {
+                override suspend fun search(query: String) = emptyList<RadioStation>()
+            }),
+            saveRadioStation = SaveRadioStationUseCase(repository),
+            updateStreamMetadata = UpdateStreamMetadataUseCase(repository),
+            previewRadioStationUseCase = PreviewRadioStationUseCase(preview)),
+            playback = PlaybackDependencies(startPlayback = StartPlaybackUseCase(playback), playlistStore = store),
+            ioDispatcher = dispatcher,
+            computationDispatcher = dispatcher
+        )
+        val owner = ViewModelStore().also { it.put("home", model); stores += it }
+        return Fixture(model, owner, store, playback, preview)
+    }
+
+    private data class Fixture(val model: HomeViewModel, val owner: ViewModelStore,
+        val playlists: FakePlaylistStore, val playback: FakePlayback, val preview: FakePreview)
+
+    private class FakePlaylistStore(initial: List<M3uPlaylist> = emptyList()) : PlaylistStore {
+        val values = initial.associateByTo(linkedMapOf()) { it.name }
+        var loadFailure: Exception? = null
+        var loadGate: CompletableDeferred<Unit>? = null
+        override suspend fun playlists(): List<M3uPlaylist> {
+            val snapshot = values.values.toList()
+            loadGate?.await()
+            loadFailure?.let { throw it }
+            return snapshot
+        }
+        override suspend fun save(playlist: M3uPlaylist) { values[playlist.name] = playlist }
+        override suspend fun delete(name: String) { values.remove(name) }
+    }
+
+    private class FakePreview : RadioPreviewController {
+        override val previewStation = MutableStateFlow<RadioStation?>(null)
+        override val previewError = MutableStateFlow<String?>(null)
+        var plays = 0; var stops = 0; var closes = 0
+        override fun play(station: RadioStation) { check(closes == 0); plays++; previewStation.value = station }
+        override fun stop() { stops++; previewStation.value = null }
+        override fun close() { closes++; previewStation.value = null }
+    }
+
+    private class FakePlayback : PlaybackController {
+        val snapshots = MutableStateFlow(PlaybackSnapshot())
+        var restorationFailure: Exception? = null
+        var closes = 0
+        var restorations = 0
+        override fun observePlayback() = snapshots
+        override fun play(songs: List<Song>, startSongId: String) = Unit
+        override fun restoreQueue(songs: List<Song>, startSongId: String) { restorations++; restorationFailure?.let { throw it } }
+        override fun synchronizeQueue(songs: List<Song>, currentSongId: String?) = Unit
+        override fun enqueue(song: Song) = Unit
+        override fun enqueueAndPlay(song: Song) = Unit
+        override fun clearQueue() = Unit
+        override fun resume() = Unit
+        override fun pause() = Unit
+        override fun skipToNext() = Unit
+        override fun skipToPrevious() = Unit
+        override fun seekTo(progress: Float) = Unit
+        override fun setShuffleEnabled(enabled: Boolean) = Unit
+        override fun setRepeatMode(mode: RepeatMode) = Unit
+        override fun setVisualizerEnabled(enabled: Boolean) = Unit
+        override fun close() { closes++ }
+    }
+
+    private class FakeRepository(private val catalog: List<Song> = emptyList()) : MusicRepository {
+        override fun observeLibrary(query: LibraryQuery): Flow<List<Song>> = flowOf(emptyList())
+        override fun pageLibrary(query: LibraryQuery) = flowOf(PagingData.empty<Song>())
+        override fun observeLibraryFacets(query: LibraryQuery): Flow<List<LibraryFacet>> = flowOf(emptyList())
+        override suspend fun songsByUris(uris: List<String>) = uris.map { song().copy(uri = it) }
+        override suspend fun songsByIds(ids: List<String>) = ids.map { id -> catalog.firstOrNull { it.id == id } ?: song().copy(id = id) }
+        override suspend fun refreshLibrary(force: Boolean) = Unit
+        override suspend fun forEachSongBatch(consume: suspend (List<Song>) -> Unit) = Unit
+        override suspend fun recordPlayback(songId: String, playedAtEpochMillis: Long) = Unit
+        override suspend fun addFolderSource(folderUri: String) = Unit
+        override suspend fun removeFolderSource(folderUri: String) = Unit
+        override suspend fun setFavourite(songId: String, isFavourite: Boolean) = Unit
+        override suspend fun upsertStreamStations(stations: List<StreamStation>) = stations.map { song().copy(uri = it.uri) }
+        override suspend fun updateStreamMetadata(songId: String, title: String, artist: String) = Unit
+    }
+
+    companion object {
+        private fun song() = Song("song", title = "Song", artist = "Artist", album = "Album",
+            durationMillis = 1000, dateAddedEpochSeconds = 1, folderName = "Music", uri = "content://music/song")
+        private fun queue() = M3uPlaylist(M3uPlaylist.QUEUE_NAME, listOf(song().toM3uEntry()))
+    }
+}

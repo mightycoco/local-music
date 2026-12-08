@@ -17,6 +17,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import kotlinx.coroutines.flow.StateFlow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,11 +36,13 @@ internal fun MiniPlayer(
     song: Song,
     artworkUri: String?,
     isPlaying: Boolean,
-    progress: Float,
+    playbackPosition: StateFlow<PlaybackPositionState>,
     isCarMode: Boolean,
     onOpenNowPlaying: () -> Unit,
     playbackActions: PlaybackActions
 ) {
+    val position by playbackPosition.collectAsStateWithLifecycle()
+    val progress = position.progress
     var pendingProgress by remember { mutableFloatStateOf(progress) }
     LaunchedEffect(progress) { pendingProgress = progress }
     val artworkThumbnailSize = if (isCarMode) 88.dp else 64.dp

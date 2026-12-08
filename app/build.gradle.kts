@@ -109,7 +109,7 @@ val hasReleaseSigningConfig = listOf(
     releaseKeyPassword
 ).all { !it.isNullOrBlank() }
 val requestedReleaseArtifact = gradle.startParameter.taskNames.any { taskName ->
-    taskName.substringAfterLast(':') in setOf("assembleRelease", "bundleRelease")
+    taskName.substringAfterLast(':').let { it.startsWith("assemble") || it.startsWith("bundle") } && taskName.endsWith("Release")
 }
 
 require(!requestedReleaseArtifact || hasReleaseSigningConfig) {
@@ -129,6 +129,12 @@ android {
         versionName = "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") { dimension = "distribution" }
+        create("play") { dimension = "distribution" }
     }
 
     signingConfigs {
@@ -153,6 +159,13 @@ android {
                 "proguard-rules.pro"
             )
         }
+        create("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".benchmark"
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {
@@ -167,6 +180,10 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    sourceSets.named("androidTest") {
+        assets.srcDir("$projectDir/schemas")
     }
 
     sourceSets.named("main") {
@@ -185,6 +202,7 @@ ksp {
 }
 
 dependencies {
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
@@ -216,4 +234,13 @@ dependencies {
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+}
+
+// Aggregate tasks such as `assemble` must not bypass the signed-release requirement.
+tasks.configureEach {
+    if (name.matches(Regex("package(Github|Play)Release(Bundle)?"))) {
+        doFirst {
+            check(hasReleaseSigningConfig) { "Release packaging requires all four Android signing variables." }
+        }
+    }
 }

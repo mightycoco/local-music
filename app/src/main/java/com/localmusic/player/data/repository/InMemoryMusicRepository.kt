@@ -35,7 +35,17 @@ class InMemoryMusicRepository : MusicRepository {
     override suspend fun songsByIds(ids: List<String>): List<Song> =
         songs.value.filter { it.id in ids }
 
-    override suspend fun refreshLibrary() = Unit
+    override suspend fun refreshLibrary(force: Boolean) = Unit
+
+    override suspend fun forEachSongBatch(consume: suspend (List<Song>) -> Unit) {
+        songs.value.chunked(500).forEach { consume(it) }
+    }
+
+    override suspend fun recordPlayback(songId: String, playedAtEpochMillis: Long) {
+        songs.value = songs.value.map { song ->
+            if (song.id == songId) song.copy(playCount = song.playCount + 1, lastPlayedEpochMillis = playedAtEpochMillis) else song
+        }
+    }
 
     override suspend fun addFolderSource(folderUri: String) = Unit
 

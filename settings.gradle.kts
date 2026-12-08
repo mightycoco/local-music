@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "LocalMusic"
 include(":app")
+include(":benchmark")

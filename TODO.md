@@ -13,6 +13,21 @@
 - [x] Add What's new and GitHub update/install actions in About, with Markdown notes and system installation permission handling.
 - [ ] Validate an end-to-end signed GitHub APK update on a device, including denied/granted install permission and installer cancellation.
 
+## Repository audit fixes
+
+- [x] Batch large playlist/queue SQL lookups and stream full-library exports independently of Paging.
+- [x] Serialize playlist mutations, preserve startup edits, and make Room renames transactional.
+- [x] Preserve distinct SAF files and avoid deletion after incomplete provider enumeration.
+- [x] Correct player lifecycle ownership, audio focus/noisy handling, service-owned history, and live-queue metadata hydration.
+- [x] Recover document failures and preserve export/editor selection across rotation.
+- [x] Cache source refreshes, skip unchanged row writes, and remove disk enumeration from the ViewModel constructor.
+- [x] Separate playback-position emissions and bound artwork scheduling for visible items.
+- [x] Separate GitHub/Play distribution capabilities and harden signing/network/release integrity.
+- [x] Add real persistence/lifecycle regressions and isolated Android startup/scroll benchmarks.
+- [x] Run all ten database and SAF-provider instrumentation tests on an isolated Android 15 emulator.
+- [x] Exercise all five startup/scroll benchmark scenarios on the emulator and retain JSON/Perfetto output.
+- [ ] Run instrumentation and benchmark scenarios on connected Android hardware; record startup/frame timings.
+
 ## Next Feature Slice
 
 - [x] Add MediaStore scanner using `MediaStore.DATE_ADDED` for newest-added ordering.
@@ -116,7 +131,7 @@
 	- [x] Verify supported Room filter/sort query plans against the 50,000-song dataset and add any missing composite indexes, including genre, folder, and name order paths.
 	- [ ] Capture target-device frame timings for search, filters, sorting, browse facets, and long-list scrolling with 50,000 scanned tracks; record the measured result and responsiveness threshold.
 - [x] Group the Home ViewModel and factory dependencies into typed feature-owned bundles once their ownership boundaries are stable; keep explicit composition and directional dependencies without a service locator.
-- [x] Split `HomeUiState` into feature-owned immutable substates so destination screens receive narrower projections without duplicating derived state.
+- [x] Separate high-frequency playback position from structural library/queue/artwork state, and extract feature-owned persistence/artwork coordinators and typed dependencies.
 - [x] Continue the class/function-size, KDoc coverage, duplicate UI-flow, and Mermaid documentation review. The home shell now delegates library, playlist, settings, Now Playing, shared song-list, artwork/visualizer, and mini-player UI to focused Compose files.
 - [x] Select and integrate MusicBrainz and Cover Art Archive with rate-limit handling, attribution, privacy disclosure, error handling, and cache behavior. It must never supply audio playback or a cloud music library.
 - [x] Add bounded automatic reconnection for transient HTTP(S) live-stream read failures while preserving terminal playback errors after retries are exhausted.

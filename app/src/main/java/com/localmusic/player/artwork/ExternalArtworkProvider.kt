@@ -2,6 +2,8 @@ package com.localmusic.player.artwork
 
 import com.localmusic.player.domain.model.Song
 import java.io.ByteArrayOutputStream
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -56,13 +58,24 @@ interface ArtworkHttpTransport {
     fun get(url: String): ByteArray?
 }
 
-class UrlConnectionArtworkHttpTransport : ArtworkHttpTransport {
+class UrlConnectionArtworkHttpTransport(
+    private val connectionFactory: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+    private val monotonicClockNanos: () -> Long = System::nanoTime,
+    private val limiter: ArtworkRequestRateLimiter = rateLimiter
+) : ArtworkHttpTransport {
     override fun get(url: String): ByteArray? {
-        rateLimiter.awaitTurn()
+        val deadline = monotonicClockNanos() + 30_000_000_000L
+        fun remainingTimeout(maximum: Int): Int {
+            if (Thread.currentThread().isInterrupted) throw InterruptedIOException("Artwork request cancelled")
+            val remaining = (deadline - monotonicClockNanos()) / 1_000_000
+            if (remaining <= 0) throw SocketTimeoutException("Artwork request timed out")
+            return minOf(maximum.toLong(), remaining).toInt().coerceAtLeast(1)
+        }
+        limiter.awaitTurn()
         val connection =
-                (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 10_000
-                    readTimeout = 15_000
+                connectionFactory(URL(url)).apply {
+                    connectTimeout = remainingTimeout(10_000)
+                    readTimeout = remainingTimeout(15_000)
                     requestMethod = "GET"
                     setRequestProperty("User-Agent", "LocalMusic/0.1.0 (local artwork lookup)")
                     setRequestProperty("Accept", "application/json, image/*")
@@ -78,7 +91,9 @@ class UrlConnectionArtworkHttpTransport : ArtworkHttpTransport {
                     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                     var total = 0
                     while (true) {
+                        connection.readTimeout = remainingTimeout(15_000)
                         val read = input.read(buffer)
+                        remainingTimeout(15_000)
                         if (read < 0) break
                         total += read
                         if (total > MAX_RESPONSE_BYTES) return null
@@ -87,7 +102,8 @@ class UrlConnectionArtworkHttpTransport : ArtworkHttpTransport {
                     output.toByteArray()
                 }
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (Thread.currentThread().isInterrupted) throw error
             null
         } finally {
             connection.disconnect()
@@ -109,6 +125,7 @@ class ArtworkRequestRateLimiter(
 
     @Synchronized
     fun awaitTurn() {
+        if (Thread.currentThread().isInterrupted) throw InterruptedIOException("Artwork request cancelled")
         val elapsed = clock() - lastRequestMillis
         if (lastRequestMillis != Long.MIN_VALUE && elapsed < minimumIntervalMillis) {
             sleep(minimumIntervalMillis - elapsed)

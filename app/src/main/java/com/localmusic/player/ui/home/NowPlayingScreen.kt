@@ -44,6 +44,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import kotlinx.coroutines.flow.StateFlow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,15 +70,17 @@ import com.localmusic.player.domain.repository.RepeatMode
 @Composable
 internal fun NowPlayingContent(
     uiState: HomeUiState,
+    playbackPosition: StateFlow<PlaybackPositionState>,
     playbackActions: PlaybackActions,
     songActions: SongActions,
     playlistActions: PlaylistFeatureActions,
     onShowQueue: () -> Unit
 ) {
+    val position by playbackPosition.collectAsStateWithLifecycle()
     val song = uiState.nowPlayingSong
     val durationMillis =
-        uiState.playbackDurationMillis.takeIf { it > 0L } ?: song?.durationMillis ?: 0L
-    val elapsedMillis = (durationMillis * uiState.playbackProgress).toLong()
+        position.durationMillis.takeIf { it > 0L } ?: song?.durationMillis ?: 0L
+    val elapsedMillis = (durationMillis * position.progress).toLong()
     val remainingMillis = (durationMillis - elapsedMillis).coerceAtLeast(0L)
     var showPlaylistChooser by remember { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
@@ -120,10 +124,10 @@ internal fun NowPlayingContent(
                 song = song,
                 artworkUri = uiState.artworkBySongId[song.id],
                 artworkBySongId = uiState.artworkBySongId,
-                visualizerLevels = uiState.visualizerLevels,
+                visualizerLevels = position.visualizerLevels,
                 playbackQueue = uiState.playbackQueue,
                 isPlaying = uiState.isPlaying,
-                playbackProgress = uiState.playbackProgress,
+                playbackProgress = position.progress,
                 isVisualizerPreferred = uiState.isVisualizerPreferred,
                 elapsedMillis = elapsedMillis,
                 remainingMillis = remainingMillis,

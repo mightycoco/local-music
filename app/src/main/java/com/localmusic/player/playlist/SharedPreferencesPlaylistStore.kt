@@ -33,6 +33,13 @@ class SharedPreferencesPlaylistStore(
                 .commit()
     }
 
+    override suspend fun rename(oldName: String, playlist: M3uPlaylist) {
+        val updated = playlists().filterNot { it.name == oldName || it.name == playlist.name } + playlist
+        check(sharedPreferences.edit().putStringSet(KEY_PLAYLISTS, updated.map { it.encodePlaylist() }.toSet()).commit()) {
+            "Could not save playlist changes"
+        }
+    }
+
     private fun M3uPlaylist.encodePlaylist(): String =
             listOf(name, codec.export(this)).joinToString(separator = FIELD_SEPARATOR) { value ->
                 Base64.getEncoder().encodeToString(value.toByteArray(StandardCharsets.UTF_8))

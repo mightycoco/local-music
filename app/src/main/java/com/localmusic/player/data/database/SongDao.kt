@@ -27,6 +27,18 @@ interface SongDao {
     @Query("SELECT * FROM songs")
     suspend fun allSongs(): List<SongEntity>
 
+    @Query("SELECT * FROM songs WHERE id > :afterId ORDER BY id LIMIT :limit")
+    suspend fun exportBatch(afterId: String, limit: Int): List<SongEntity>
+
+    @Query("SELECT id FROM songs WHERE sourceType = 'LOCAL'")
+    suspend fun localSongIds(): List<String>
+
+    @Query("DELETE FROM songs WHERE sourceType = 'LOCAL' AND id IN (:ids)")
+    suspend fun deleteLocalIds(ids: List<String>)
+
+    @Query("UPDATE songs SET playCount = playCount + 1, lastPlayedEpochMillis = :playedAtEpochMillis WHERE id = :songId")
+    suspend fun recordPlayback(songId: String, playedAtEpochMillis: Long)
+
     @Query("DELETE FROM songs WHERE sourceType = 'LOCAL' AND scanGeneration != :generation")
     suspend fun deleteBeforeGeneration(generation: Long)
 
@@ -38,7 +50,8 @@ interface SongDao {
 
     @Transaction
     suspend fun upsertStreamStations(stations: List<SongEntity>): List<SongEntity> {
-        val existingByUri = songsByUris(stations.map(SongEntity::uri)).associateBy(SongEntity::uri)
+        val existingByUri = stations.map(SongEntity::uri).distinct().chunked(SQL_BATCH_SIZE)
+            .flatMap { songsByUris(it) }.associateBy(SongEntity::uri)
         val merged = stations.map { station ->
             existingByUri[station.uri]?.let { existing ->
                 station.copy(
@@ -50,7 +63,7 @@ interface SongDao {
                 )
             } ?: station
         }
-        upsertAll(merged)
+        merged.chunked(SQL_BATCH_SIZE).forEach { upsertAll(it) }
         return merged
     }
 
@@ -69,20 +82,28 @@ interface SongDao {
         generation: Long,
         deleteMissing: Boolean
     ) {
-        val retainedById = allSongs().associateBy(SongEntity::id)
-        val merged =
-            songs.map { scanned ->
+        val missingIds = if (deleteMissing) localSongIds().toMutableSet() else null
+        songs.chunked(SQL_BATCH_SIZE).forEach { batch ->
+            val retainedById = songsByIds(batch.map(SongEntity::id)).associateBy(SongEntity::id)
+            val changed = batch.mapNotNull { scanned ->
+                missingIds?.remove(scanned.id)
                 val retained = retainedById[scanned.id]
-                scanned.copy(
+                val merged = scanned.copy(
                     playCount = retained?.playCount ?: scanned.playCount,
                     lastPlayedEpochMillis = retained?.lastPlayedEpochMillis,
                     isFavourite = retained?.isFavourite ?: scanned.isFavourite,
-                    scanGeneration = generation
+                    // Retain this bookkeeping value when metadata is unchanged, so an
+                    // unchanged scan does not rewrite every row or invalidate Paging.
+                    scanGeneration = retained?.scanGeneration ?: generation
                 )
+                merged.takeUnless { it == retained }
             }
-        upsertAll(merged)
-        if (deleteMissing) deleteBeforeGeneration(generation)
+            if (changed.isNotEmpty()) upsertAll(changed)
+        }
+        missingIds?.toList()?.chunked(SQL_BATCH_SIZE)?.forEach { deleteLocalIds(it) }
     }
 }
+
+internal const val SQL_BATCH_SIZE = 500
 
 data class LibraryFacetRow(val value: String, val songCount: Int)
