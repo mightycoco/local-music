@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0 (minor release)
+
+- Update Android build tooling and target API 36 (60fa53e)
+- Add local release signing scripts and CI bundle build (77eb466)
+- Fix silent Radio Browser previews with audio focus (2f73ece)
+- Fix playlist editor artwork for off\-page songs (5486a47)
+- Fix VS Code release tasks to use signing wrapper (47472b9)
+- Fix Cast receiver shutdown and improve startup reliability \- Stop receiver playback when ending a Cast session \- Add bounded startup retries and media\-channel readiness handling \- Ignore stale callbacks and cancel pending work on disconnect \- Show Cast status and errors; retain remote controls during buffering \- Avoid duplicate controllers after activity recreation \- Add regression tests and update documentation (1a5d69b)
+- Add manual GitHub release workflow for signed Android APKs \- Support minor and major version increments from current main \- Commit app version changes and build a signed APK \- Push version commit and tag atomically after successful validation \- Publish the APK as a GitHub Release asset \- Add retry safeguards, version\-helper tests, and release documentation \- Fix tag\-triggered CI to build both APK and AAB artifacts (dd6c30d)
+- Release workflow updates changelog (9ddf6c0)
+- feat: add release notes and GitHub updates to About (a256516)
+- fix: improve startup performance, stability, and release security (051b21f)
+- Release 0\.2\.0 (b2d5ef3)
+- Merge branch 'main' of https://github\.com/mightycoco/local\-music (2bb5274)
+- Fix missing checksums (549bc17)
+
 ## 0.2.0 (minor release)
 
 - Update Android build tooling and target API 36 (60fa53e)
