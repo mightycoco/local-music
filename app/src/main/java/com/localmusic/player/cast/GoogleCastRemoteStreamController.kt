@@ -1,6 +1,5 @@
 package com.localmusic.player.cast
 
-import android.content.Context
 import com.localmusic.player.domain.model.RemoteStreamState
 import com.localmusic.player.domain.model.RemoteStreamStatus
 import com.localmusic.player.domain.model.Song
@@ -10,7 +9,6 @@ import java.net.URI
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -20,23 +18,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-class GoogleCastRemoteStreamController internal constructor(
+internal class GoogleCastRemoteStreamController(
     private val connection: CastConnection,
-    dispatcher: CoroutineDispatcher
+    dispatcher: CoroutineDispatcher,
+    val gate: CastPlaybackGate = CastPlaybackGate(),
+    private val mutableState: MutableStateFlow<RemoteStreamState> = MutableStateFlow(RemoteStreamState())
 ) : RemoteStreamController {
-    constructor(context: Context) : this(
-        GoogleCastConnection(context.applicationContext),
-        Dispatchers.Main.immediate
-    )
-
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
-    private val mutableState = MutableStateFlow(RemoteStreamState())
     private var preparedSong: Song? = null
     private var activeClient: CastMediaConnection? = null
     private var activeRequest: RemoteRequest? = null
     private var loadJob: Job? = null
     private var requestGeneration = 0L
     private var closed = false
+    private var reconcileWithoutLoad = gate.needsReconciliation
 
     override val state: StateFlow<RemoteStreamState> = mutableState.asStateFlow()
 
@@ -44,25 +39,44 @@ class GoogleCastRemoteStreamController internal constructor(
         connection.listener = object : CastConnection.Listener {
             override fun onConnecting() {
                 clearRequest()
+                gate.sessionConnecting()
                 preparedSong?.let { song ->
                     mutableState.value = song.toState(RemoteStreamStatus.Connecting)
                 }
             }
 
-            override fun onConnected() = loadPreparedSong()
+            override fun onConnected() {
+                gate.sessionConnected()
+                if (preparedSong != null && !reconcileWithoutLoad) loadPreparedSong() else observeExistingSession()
+            }
 
-            override fun onEnding() = reset()
+            override fun onEnding() {
+                gate.stopping()
+                reset()
+            }
 
-            override fun onDisconnected() = reset()
+            override fun onDisconnected() {
+                reset()
+                reconcileWithoutLoad = false
+                gate.sessionEnded()
+            }
 
             override fun onConnectionFailed(message: String) {
                 clearRequest()
+                gate.uncertain(message)
                 mutableState.value = preparedSong?.toState(RemoteStreamStatus.Error)
                     ?.copy(errorMessage = message)
                     ?: RemoteStreamState(status = RemoteStreamStatus.Error, errorMessage = message)
             }
+
+            override fun onInitializationFailed(message: String) {
+                // Missing/unavailable Cast support must not block ordinary local playback.
+                // An outstanding session from before process death still fails closed.
+                if (gate.state.value.phase != CastPlaybackGate.Phase.None) gate.uncertain(message)
+                mutableState.value = RemoteStreamState(status = RemoteStreamStatus.Error, errorMessage = message)
+            }
         }
-        if (connection.connected) loadPreparedSong()
+        if (connection.connected) connection.listener?.onConnected()
     }
 
     override fun prepare(song: Song?) {
@@ -72,11 +86,13 @@ class GoogleCastRemoteStreamController internal constructor(
         preparedSong = eligibleSong
         if (unchanged) return
         reset()
-        if (eligibleSong != null && connection.connected) loadPreparedSong()
+        if (connection.connected) {
+            if (eligibleSong != null && !reconcileWithoutLoad) loadPreparedSong() else observeExistingSession()
+        }
     }
 
     override fun play() {
-        activeClient?.play()
+        if (gate.needsReconciliation) activeClient?.play()
     }
 
     override fun pause() {
@@ -84,13 +100,16 @@ class GoogleCastRemoteStreamController internal constructor(
     }
 
     override fun stopAndDisconnect() {
+        if (closed) return
         // End the receiver application, rather than racing an asynchronous media STOP
         // against immediate sender disconnection. The standard dialog uses the same policy.
+        gate.stopping()
         reset()
         connection.endSession()
     }
 
     override fun close() {
+        if (closed) return
         closed = true
         reset()
         connection.listener = null
@@ -98,11 +117,80 @@ class GoogleCastRemoteStreamController internal constructor(
         scope.cancel()
     }
 
+    /** Reconcile a surviving receiver before queue metadata is available, without sending LOAD. */
+    private fun observeExistingSession() {
+        if (closed || !connection.connected) return
+        clearRequest()
+        val observation = requestGeneration
+        val gateGeneration = gate.observingExistingSession()
+        fun current(): Boolean = !closed && requestGeneration == observation && connection.connected
+        fun failObservation(message: String) {
+            if (!current()) return
+            gate.uncertain(message)
+            mutableState.value = RemoteStreamState(status = RemoteStreamStatus.Error, errorMessage = message)
+        }
+        loadJob = scope.launch(CoroutineExceptionHandler { _, _ ->
+            failObservation("Could not reconcile the Cast session. Stop casting and try again.")
+        }) {
+            var client = connection.media
+            var waited = 0L
+            while (client == null && waited < CLIENT_READY_TIMEOUT_MILLIS) {
+                delay(POLL_MILLIS)
+                if (!current()) return@launch
+                waited += POLL_MILLIS
+                client = connection.media
+            }
+            val media = client ?: run {
+                failObservation("Cast device did not provide a media connection")
+                return@launch
+            }
+            activeClient = media
+            fun update() {
+                if (!current() || activeClient !== media) return
+                val snapshot = media.snapshot
+                val matchingSong = preparedSong?.takeIf { it.uri == snapshot.uri }
+                mutableState.value = RemoteStreamState(
+                    status = snapshot.status,
+                    route = connection.route,
+                    requestedSongId = matchingSong?.id,
+                    requestedUri = snapshot.uri,
+                    errorMessage = snapshot.errorMessage,
+                    localPlaybackStopped = hasStoppedLocally(matchingSong?.id, snapshot.uri)
+                )
+                when (snapshot.status) {
+                    RemoteStreamStatus.Playing, RemoteStreamStatus.Paused -> {
+                        gate.receiverReady(gateGeneration, matchingSong?.id, snapshot.uri)
+                        reconcileWithoutLoad = false
+                    }
+                    RemoteStreamStatus.Error -> gate.uncertain(snapshot.errorMessage)
+                    RemoteStreamStatus.Unavailable ->
+                        gate.uncertain("End the Cast session to use local playback.")
+                    else -> Unit
+                }
+            }
+            media.onStatusUpdated = ::update
+            update()
+            media.requestStatus()
+            var elapsed = 0L
+            while (current() && mutableState.value.status !in READY_STATUSES && elapsed < LOAD_TIMEOUT_MILLIS) {
+                delay(POLL_MILLIS)
+                elapsed += POLL_MILLIS
+            }
+            if (current() && mutableState.value.status !in READY_STATUSES) {
+                failObservation("Could not confirm Cast receiver state. Stop casting and try again.")
+            }
+        }
+    }
+
     private fun loadPreparedSong() {
         if (closed || !connection.connected) return
         val song = preparedSong ?: return
         clearRequest()
-        val request = RemoteRequest(++requestGeneration, song)
+        val request = RemoteRequest(++requestGeneration, song, gate.requesting(song))
+        if (!gate.needsReconciliation) {
+            mutableState.value = song.toState(RemoteStreamStatus.Error).copy(errorMessage = gate.state.value.errorMessage)
+            return
+        }
         activeRequest = request
         mutableState.value = song.toState(RemoteStreamStatus.Connecting)
         loadJob = scope.launch(CoroutineExceptionHandler { _, _ ->
@@ -190,18 +278,26 @@ class GoogleCastRemoteStreamController internal constructor(
             mutableState.value.status in ACTIVE_STATUSES
         ) {
             reset()
+            gate.uncertain("The Cast receiver stopped. End the Cast session to use local playback.")
             return
         }
         if (snapshot.uri != request.song.uri) return
         when (snapshot.status) {
-            RemoteStreamStatus.Playing, RemoteStreamStatus.Paused, RemoteStreamStatus.Buffering ->
+            RemoteStreamStatus.Playing, RemoteStreamStatus.Paused, RemoteStreamStatus.Buffering -> {
                 mutableState.value = request.song.toState(snapshot.status)
+                if (snapshot.status in READY_STATUSES) {
+                    gate.receiverReady(request.gateGeneration, request.song.id, request.song.uri)
+                }
+            }
             RemoteStreamStatus.Error ->
                 fail(request, snapshot.errorMessage ?: "Cast device could not play the stream")
             RemoteStreamStatus.Unavailable -> {
                 // IDLE after playback (including a stop from Google Home) must not leave
                 // the app showing Playing. Initial IDLE before LOAD is normal.
-                if (mutableState.value.status in ACTIVE_STATUSES) reset()
+                if (mutableState.value.status in ACTIVE_STATUSES) {
+                    reset()
+                    gate.uncertain("The Cast receiver stopped. End the Cast session to use local playback.")
+                }
             }
             else -> Unit
         }
@@ -213,10 +309,12 @@ class GoogleCastRemoteStreamController internal constructor(
     private fun fail(request: RemoteRequest, message: String) {
         if (isCurrent(request)) {
             mutableState.value = request.song.toState(RemoteStreamStatus.Error).copy(errorMessage = message)
+            gate.uncertain(message)
         }
     }
 
     private fun clearRequest() {
+        requestGeneration++
         activeRequest = null
         loadJob?.cancel()
         loadJob = null
@@ -233,10 +331,15 @@ class GoogleCastRemoteStreamController internal constructor(
         status = status,
         route = connection.route,
         requestedSongId = id,
-        requestedUri = uri
+        requestedUri = uri,
+        localPlaybackStopped = hasStoppedLocally(id, uri)
     )
 
-    private data class RemoteRequest(val generation: Long, val song: Song)
+    private fun hasStoppedLocally(songId: String?, uri: String?): Boolean = gate.state.value.let { ownership ->
+        ownership.localHandoffComplete && ownership.requestedSongId == songId && ownership.requestedUri == uri
+    }
+
+    private data class RemoteRequest(val generation: Long, val song: Song, val gateGeneration: Long)
 
     private companion object {
         const val POLL_MILLIS = 250L

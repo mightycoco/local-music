@@ -19,5 +19,6 @@ data class RemoteStreamState(
     val route: RemoteStreamRoute? = null,
     val requestedSongId: String? = null,
     val requestedUri: String? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val localPlaybackStopped: Boolean = false
 )

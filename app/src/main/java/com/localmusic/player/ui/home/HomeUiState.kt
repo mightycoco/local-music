@@ -29,6 +29,8 @@ data class HomeUiState(
     val themeMode: AppThemeMode = AppThemeMode.FollowSystem,
     val isExternalArtworkDownloadEnabled: Boolean = true,
     val isVisualizerPreferred: Boolean = false,
+    val isCrossfadeEnabled: Boolean = false,
+    val crossfadeDurationSeconds: Int = 5,
     val selectedFilter: LibraryFilter = LibraryFilter.AllSongs,
     val selectedBrowseValue: String? = null,
     val sortOrder: SortOrder = SortOrder.NewestAdded,

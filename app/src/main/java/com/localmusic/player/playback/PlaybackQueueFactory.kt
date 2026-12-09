@@ -1,5 +1,6 @@
 package com.localmusic.player.playback
 
+import android.os.Bundle
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -17,6 +18,10 @@ class PlaybackQueueFactory {
                         .setTitle(song.title)
                         .setArtist(song.artist)
                         .setAlbumTitle(song.album)
+                        .setExtras(Bundle().apply {
+                            putString("local_music.source", song.source.name)
+                            putLong("local_music.duration_ms", song.durationMillis)
+                        })
                         .build()
                 )
                 .build()

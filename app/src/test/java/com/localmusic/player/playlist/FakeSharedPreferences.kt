@@ -4,6 +4,8 @@ import android.content.SharedPreferences
 
 class FakeSharedPreferences : SharedPreferences {
     private val values = mutableMapOf<String, Any?>()
+    private val listeners = mutableSetOf<SharedPreferences.OnSharedPreferenceChangeListener>()
+    val listenerCount: Int get() = listeners.size
 
     override fun getAll(): MutableMap<String, *> = values.toMutableMap()
 
@@ -25,9 +27,13 @@ class FakeSharedPreferences : SharedPreferences {
 
     override fun edit(): SharedPreferences.Editor = Editor()
 
-    override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+    override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {
+        if (listener != null) listeners += listener
+    }
 
-    override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+    override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {
+        if (listener != null) listeners -= listener
+    }
 
     private inner class Editor : SharedPreferences.Editor {
         private val pending = mutableMapOf<String, Any?>()
@@ -72,9 +78,13 @@ class FakeSharedPreferences : SharedPreferences {
         }
 
         override fun apply() {
+            val before = values.toMap()
             if (clearRequested) values.clear()
             removals.forEach { values.remove(it) }
             values.putAll(pending)
+            (before.keys + values.keys).filter { before[it] != values[it] }.forEach { key ->
+                listeners.toList().forEach { it.onSharedPreferenceChanged(this@FakeSharedPreferences, key) }
+            }
         }
     }
 }

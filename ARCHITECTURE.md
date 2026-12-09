@@ -5,13 +5,15 @@ Local Music uses Clean Architecture with MVVM so the playback and library model 
 ```mermaid
 flowchart LR
     UI[Compose UI] --> VM[ViewModels]
-    VM --> UC[Use Cases]
+    VM --> UC[Import/export and station operations]
+    VM --> Repo
     UC --> Repo[Domain Repository Interfaces]
     Repo --> Data[Data Repositories]
     Data --> Room[Room]
     Data --> MediaStore[Android MediaStore]
     Data --> SAF[Storage Access Framework]
-    Data --> Media3[AndroidX Media3]
+    VM --> Playback[Playback controller interfaces]
+    Playback --> Media3[Media3 session service]
 ```
 
 ## Package Direction
@@ -24,7 +26,7 @@ flowchart LR
 
 ## Initial Decisions
 
-- UI depends on use cases, never directly on MediaStore or Room.
+- ViewModels call repository/controller interfaces directly for ordinary operations and use cases for import/export or station-saving behavior. UI never accesses MediaStore or Room directly.
 - Room is introduced early because 50,000+ song libraries need indexed metadata, favourites, history, and playlist state.
 - Media3 is reserved for playback and metadata compatibility instead of custom decoder logic.
 - Dependency injection starts with explicit factories. A DI library can be added only when constructor wiring becomes repetitive enough to justify the dependency.
@@ -55,7 +57,7 @@ The Room library schema retains local browsing and search metadata including art
 
 Playback is exposed through a Media3 `MediaSessionService` and a queue factory that converts domain songs into `MediaItem`s. `PlaybackController` provides playback, enqueue, synchronization, and clear-queue commands so the persisted Queue playlist and active Media3 queue remain aligned. Single-song queue actions append through Media3 without resetting or preparing the current item, avoiding an interruption in active playback. Queue persistence is serialized, controller connections retry once after transient failures, and startup restores the last selected item without auto-playing when no live Media3 queue exists. Starting a song from Home preserves the active queue, appends the song when absent, and starts its existing or appended entry; starting from Favourites replaces the queue with the selected playback set. While Media3 replaces its timeline, `HomeViewModel` keeps the staged queue until one atomic controller snapshot reports the requested song in the active timeline, so stale or transient empty state cannot erase the new playback state. Now Playing can restart the active queue at a selected queue item without rebuilding it, and its list follows active-song changes. Playback snapshots expose the ordered Media3 timeline as domain song IDs; `HomeViewModel` resolves those IDs against the complete unfiltered library so Now Playing can render the authoritative active playlist and position it at the current song. A Media3 PCM `AudioProcessor` publishes no-artwork visualizer levels from the app's decoded playback audio, avoiding recording permission and platform audio-effect dependencies. Playlist, artwork, settings, license, and car-mode code starts as focused services so UI screens can be added without moving business rules into Compose.
 
-Favourites are persisted through the repository boundary and toggled from Compose via `SetFavouriteUseCase`. Song taps and Now Playing controls call `StartPlaybackUseCase`, which delegates to a domain `PlaybackController` implemented by the Media3 controller. The same playback boundary exposes Media3 playback snapshots so Now Playing can reflect current position, queue item changes, external media-control updates, and shuffle/repeat state without coupling Compose to Media3. Compose can open Android's optional system equalizer panel when a compatible device panel is available; it does not implement audio effects itself.
+Favourites are persisted through `MusicRepository`. Song taps and Now Playing controls call the domain `PlaybackController`, implemented by the Media3 controller. The same playback boundary exposes Media3 playback snapshots so Now Playing can reflect current position, queue item changes, external media-control updates, and shuffle/repeat state without coupling Compose to Media3. Compose can open Android's optional system equalizer panel when a compatible device panel is available; it does not implement audio effects itself.
 
 Artwork extraction is handled by a focused Android service that uses `MediaMetadataRetriever`, stores embedded artwork in a small disk cache, and exposes file URIs to UI state for thumbnail rendering. Cache pruning is separated into JVM-testable policy code. Settings reports the cache size and can clear its artwork directory; the ViewModel clears stale thumbnail URI state so artwork can be resolved again on demand.
 
@@ -65,13 +67,13 @@ Playlists are stored as one Room row per playlist so individual updates do not r
 
 Radio Browser search follows the same boundary: `RadioStationDirectory` is implemented by a bounded data-layer client that requests active stations from Radio Browser replicas, parses structured JSON, and accepts only resolved HTTP(S) stream URLs. Compose receives immutable search state from `HomeViewModel` and sends actions back through callbacks. Selecting Play or Add to Playlist first persists the directory result as a normal stream song, so favourites, history, metadata updates, queue playback, and playlist storage all use the established shared-library path. Remote favicon URLs are rendered by Coil from the UI model without exposing networking to the Compose route.
 
-Google Cast uses the official sender framework and Default Media Receiver. Now Playing exposes the standard Cast route chooser only for HTTP(S) `SongSource.STREAM` items; local MediaStore and SAF content is never advertised or served. The proprietary Google Play services Cast dependency is a narrow exception to the open-source dependency preference because compatible Chromecast built-in devices require the official sender stack. `GoogleCastRemoteStreamController` loads the prepared stream URI and publishes request-keyed receiver state. `HomeViewModel` transfers playback ownership only after the receiver reports `PLAYING` for the current song ID and URI, pauses local Media3 exactly once, and routes subsequent play/pause commands remotely without auto-resuming after errors or disconnects.
+Google Cast uses the official sender framework and Default Media Receiver. Now Playing exposes the standard Cast route chooser only for HTTP(S) `SongSource.STREAM` items; local MediaStore and SAF content is never advertised or served. The proprietary Google Play services Cast dependency is a narrow exception to the open-source dependency preference because compatible Chromecast built-in devices require the official sender stack. `GoogleCastRemoteStreamController` loads the prepared stream URI and publishes request-keyed receiver state. The service transfers ownership after matching receiver playback (including adoption of an already paused receiver), acknowledges the stop/release of both local engines, and publishes that acknowledgement. The ViewModel routes subsequent play/pause commands remotely without auto-resuming after errors or disconnects.
 
-The Cast controller is created lazily with its owning ViewModel so activity recreation does not register orphan session listeners. A small `CastConnection` adapter isolates Google SDK callbacks for deterministic JVM tests. Startup waits up to five seconds for the media client, refreshes receiver status after five seconds without confirmed playback, and allows one retry after a transient load failure or a twenty-second silent startup. Permanent rejections and streams already buffering are not reloaded. Ending, disconnecting, replacing the song, and closing cancel pending work; late callbacks cannot resurrect it. Rejoining the same active stream preserves playback. Now Playing displays the device, progress, and errors, and retains remote controls during buffering after a confirmed handoff. The standard dialog is configured with `setStopReceiverApplicationWhenEndingSession(true)`; explicit controller shutdown also ends the receiver application, so stopping does not merely disconnect the sender while leaving radio playing.
+A lazy process-level Cast owner retains the authoritative session listener across ViewModel/service recreation. UI controllers are leases; closing a lease does not disconnect a receiver. A durable unconfirmed-session marker triggers reconciliation after process restart. A small `CastConnection` adapter isolates Google SDK callbacks for deterministic JVM tests. Startup waits up to five seconds for the media client, refreshes receiver status after five seconds without confirmed playback, and allows one retry after a transient load failure or a twenty-second silent startup. Permanent rejections and streams already buffering are not reloaded. Session termination, transport failure, or a new stream request cancels superseded receiver work; late callbacks cannot resurrect it. Rejoining the same active stream preserves playback. Now Playing displays the device, connection status, and errors, and retains remote controls during buffering after a confirmed handoff. The standard dialog uses `setStopReceiverApplicationWhenEndingSession(true)`; the explicit `stopAndDisconnect()` action also ends the receiver application. Releasing a UI/service lease does neither.
 
 Radio Browser favicons are persisted as optional stream-song artwork URIs. They are projected into the existing artwork state used by playlist rows, the compact player, and Now Playing, while local artwork extraction remains responsible for local-file songs.
 
-Radio Browser search is scoped to the playlist editor that opened it. A result can be appended directly to that playlist or used to create a new playlist. Tapping a result pauses the shared playback session and starts a separate one-item preview player; the preview state exposes its station title and explicit stop action without replacing the main Media3 queue.
+Radio Browser search is scoped to the playlist editor that opened it. A result can be appended directly to that playlist or used to create a new playlist. Tapping a result requests a service-owned, one-item preview after both main engines stop/release. Preview exposes its station title and explicit stop action without replacing the main queue, and ends when the foreground audition loses its UI owner or route.
 
 Media3 uses a bounded load-error policy for HTTP(S) stream reads, retrying transient connection failures after one, two, and four seconds. Local media retains Media3's default error handling. When the remote retry limit is exhausted, the normal terminal playback error remains available to the `PlaybackController` and UI.
 
@@ -88,3 +90,27 @@ The Compose shell uses bottom navigation for primary destinations and requests a
 Selected SAF folders are persisted by the data-layer `SafFolderSourceStore` and changed through `MusicRepository` use cases. `HomeViewModel` exposes their current list as UI state and reloads it after a source mutation. The Compose route owns Android activity results and reports document failures. Folder selection delegates persisted read-grant acquisition to the repository on IO; removal releases the grant through the Android boundary.
 
 The home UI keeps routing, permissions, and shared navigation chrome in `HomeScreen.kt`. Destination rendering is split into focused Compose files under `ui/home`: `LibraryScreen.kt`, `PlaylistScreen.kt`, `SettingsScreen.kt`, and `NowPlayingScreen.kt`. Reusable song-list, empty-state, and playlist-creation controls live in `HomeComponents.kt`, `PlayerComponents.kt` owns the compact global mini-player, and `ArtworkComponents.kt` owns artwork thumbnail, backdrop, and no-artwork visualizer rendering. `HomeRoute` constructs immutable, feature-focused capabilities in `HomeActions.kt` from `HomeViewModel` commands and passes them explicitly to destination surfaces. `PlaybackActions` centralizes player commands, while library, song, playlist, radio, and settings capabilities prevent repeated callback expansion without introducing global mutable access. Shared song lists derive a narrower `SongListActions` capability, and Now Playing projects its broad screen state into one private orientation-independent render model. Both player progress sliders keep drag state locally and forward a single seek on release through the playback use case rather than exposing Media3 to Compose. Now Playing owns a directional cover transition and axis-locks cover gestures: horizontal dragging changes queue items, while vertical dragging changes Android's global media-stream volume through `AudioManager`. A lifecycle-bound system-settings observer keeps the read-only volume indicator synchronized with hardware volume controls. In portrait, direct playlist dragging can collapse the artwork to half height while automatic current-song positioning leaves it expanded. In landscape, controls overlay the artwork and remain bottom-aligned so transport actions stay visible in short windows without using the portrait collapse behavior.
+
+## Crossfade playback
+
+`LocalMusicPlaybackService` owns local audio focus, `CrossfadePlayer`, and the separate `RadioPreviewEngine`. `CrossfadePlayer` exposes one stable Media3 `SimpleBasePlayer` facade and logical queue through `MediaSession`, coordinating at most two main ExoPlayers. The second engine is allocated lazily near an eligible transition and reused; native queues preserve ordinary sequential playback.
+
+```mermaid
+flowchart TD
+    Service[LocalMusicPlaybackService] --> Session[One MediaSession]
+    Session --> Main[CrossfadePlayer]
+    Main --> A[Main ExoPlayer A]
+    Main --> B[Main ExoPlayer B: lazy]
+    Service --> Preview[RadioPreviewEngine: separate and lazy]
+    Cast[SharedCastPlayback / CastPlaybackGate] -->|Audio ownership| Service
+```
+
+All engine operations and ownership changes run on the application looper. `PlaybackSessionConnection` and `PendingPlaybackCommands` order app intents before asynchronous connection, rejecting superseded starts. One service-owned audio-focus request coordinates both main engines and preview; the service manages foreground notifications and configures engine wake locks.
+
+`CrossfadePolicy` separates timing calculations from player coordination. Overlap applies only to automatic transitions between different finite, seekable local songs. Duration is capped by both tracks to keep playback within two engines. `PlaybackPreferences` persists the enable flag and validated 0–30-second duration. Streams, manual transitions, previews, and Cast playback bypass crossfade.
+
+The incoming song becomes the public current item when playback starts. Metadata, history, and visualizer publication follow that logical item; standby preparation and outgoing tails remain private. Each main engine owns separate audio-processor buffers. Queue identity and saved position survive engine release.
+
+Preview is foreground-only and cannot overlap main playback. Ownership transfer uses `PlayerReleaseBarrier` to confirm bounded stop/release completion before starting another player; an idle-state callback alone is insufficient. Release failures remain latched and block further starts. Stopping preview leaves the main queue stopped until an explicit playback action.
+
+`SharedCastPlayback` retains receiver observation across UI lifetimes. `CastPlaybackGate` tracks ownership independently of displayed media status, using a durable unresolved-session marker for process-restart reconciliation. Initial connection may retain existing local playback until receiver handoff is confirmed and both main engines acknowledge stopping. Preview and new local starts stay blocked until receiver termination is confirmed, with no automatic local resume. Crossfade internals never issue receiver commands.

@@ -9,7 +9,7 @@ class Media3RadioPreviewControllerTest {
 
     @Test fun constructionAndUnusedStopOrCloseDoNotCreateAPlayer() {
         var created = 0
-        val controller = Media3RadioPreviewController { created++; FakePreviewPlayer() }
+        val controller = RadioPreviewEngine { created++; FakePreviewPlayer() }
         controller.stop()
         controller.close()
         controller.close()
@@ -19,7 +19,7 @@ class Media3RadioPreviewControllerTest {
     @Test fun stopThenPreviewAnotherStationReusesALivePlayer() {
         var created = 0
         val player = FakePreviewPlayer()
-        val controller = Media3RadioPreviewController { created++; player }
+        val controller = RadioPreviewEngine { created++; player }
         controller.play(station)
         controller.stop()
         assertNull(controller.previewStation.value)
@@ -37,12 +37,64 @@ class Media3RadioPreviewControllerTest {
         assertNull(player.onError)
     }
 
+    @Test fun failedStopStillReleasesTheEngineAndRejectsOwnershipTransfer() {
+        val player = FakePreviewPlayer().apply { stopFailure = IllegalStateException("Stop failed") }
+        val controller = RadioPreviewEngine { player }
+        controller.play(station)
+
+        assertFalse(controller.stopForTransfer())
+        assertEquals(1, player.releases)
+        assertEquals("Stop failed", controller.previewError.value)
+        assertNull(controller.previewStation.value)
+        assertNull(player.onError)
+        controller.close()
+        assertEquals(1, player.releases)
+    }
+
+    @Test fun releaseErrorCallbackRemainsAttachedUntilTransferCompletes() {
+        val player = FakePreviewPlayer().apply { releaseError = IllegalStateException("Release timed out") }
+        val controller = RadioPreviewEngine { player }
+        controller.play(station)
+
+        assertFalse(controller.stopForTransfer())
+        assertTrue(player.hadErrorListenerDuringRelease)
+        assertEquals("Release timed out", controller.previewError.value)
+        assertNull(controller.previewStation.value)
+        assertNull(player.onError)
+    }
+
+    @Test fun disposalAttemptsReleaseAfterStopFailureAndStaysIdempotent() {
+        val player = FakePreviewPlayer().apply {
+            stopFailure = IllegalStateException("Stop failed")
+            releaseFailure = IllegalStateException("Release failed")
+        }
+        val controller = RadioPreviewEngine { player }
+        controller.play(station)
+
+        controller.close()
+        controller.close()
+
+        assertEquals(1, player.releases)
+        assertTrue(player.hadErrorListenerDuringRelease)
+        assertNull(player.onError)
+        assertNull(controller.previewStation.value)
+    }
+
     private class FakePreviewPlayer : RadioPreviewPlayer {
         override var onError: ((Throwable) -> Unit)? = null
         val played = mutableListOf<RadioStation>()
         var releases = 0
+        var stopFailure: Exception? = null
+        var releaseFailure: Exception? = null
+        var releaseError: Exception? = null
+        var hadErrorListenerDuringRelease = false
         override fun play(station: RadioStation) { check(releases == 0); played += station }
-        override fun stop() { check(releases == 0) }
-        override fun release() { releases++ }
+        override fun stop() { check(releases == 0); stopFailure?.let { throw it } }
+        override fun release() {
+            releases++
+            hadErrorListenerDuringRelease = onError != null
+            releaseError?.let { onError?.invoke(it) }
+            releaseFailure?.let { throw it }
+        }
     }
 }

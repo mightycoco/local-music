@@ -1,0 +1,110 @@
+package com.localmusic.player.cast
+
+import com.localmusic.player.domain.model.Song
+import com.localmusic.player.domain.model.SongSource
+import org.junit.Assert.*
+import org.junit.Test
+
+class CastPlaybackGateTest {
+    private val song = Song("radio", title = "Radio", artist = "", album = "", durationMillis = 0,
+        dateAddedEpochSeconds = 0, folderName = "", uri = "https://example.com/live", source = SongSource.STREAM)
+
+    @Test fun connectionKeepsOnlyExistingFallbackUntilMatchingReceiverIsReadyAndStopIsAcknowledged() {
+        val marker = MemoryCastSessionMarker()
+        val gate = CastPlaybackGate(marker)
+        assertFalse(gate.state.value.blocksLocalStart)
+        gate.sessionConnecting()
+        val generation = gate.requesting(song)
+
+        assertTrue(marker.read())
+        assertTrue(gate.state.value.blocksPreview)
+        assertTrue(gate.state.value.blocksLocalStart)
+        assertTrue(gate.state.value.allowExistingLocalFallback)
+        assertFalse(gate.acknowledgeLocalStopped(generation))
+        gate.receiverReady(generation, song.id, "https://example.com/old")
+        assertEquals(CastPlaybackGate.Phase.Connecting, gate.state.value.phase)
+
+        gate.receiverReady(generation, song.id, song.uri)
+        assertEquals(CastPlaybackGate.Phase.Remote, gate.state.value.phase)
+        assertFalse(gate.state.value.localHandoffComplete)
+        assertFalse(gate.state.value.allowExistingLocalFallback)
+        assertTrue(gate.acknowledgeLocalStopped(generation))
+        assertTrue(gate.state.value.localHandoffComplete)
+    }
+
+    @Test fun delayedAcknowledgementsCannotTransferANewerRequestOrAStoppingSession() {
+        val gate = CastPlaybackGate()
+        gate.sessionConnecting()
+        val old = gate.requesting(song)
+        gate.receiverReady(old, song.id, song.uri)
+        val nextSong = song.copy(id = "other", uri = "https://example.com/other")
+        val next = gate.requesting(nextSong)
+        assertFalse(gate.acknowledgeLocalStopped(old))
+        gate.receiverReady(old, song.id, song.uri)
+        assertEquals(nextSong.id, gate.state.value.requestedSongId)
+        assertEquals(CastPlaybackGate.Phase.Connecting, gate.state.value.phase)
+        gate.receiverReady(next, nextSong.id, nextSong.uri)
+        gate.stopping()
+        assertFalse(gate.acknowledgeLocalStopped(next))
+        gate.receiverReady(next, nextSong.id, nextSong.uri)
+        assertEquals(CastPlaybackGate.Phase.Stopping, gate.state.value.phase)
+    }
+
+    @Test fun onlyConfirmedTerminationClearsTheDurableMarker() {
+        val marker = MemoryCastSessionMarker()
+        val gate = CastPlaybackGate(marker)
+        gate.sessionConnecting()
+        gate.stopping()
+        gate.uncertain("End callback has not arrived")
+        assertTrue(marker.read())
+        assertTrue(gate.state.value.blocksPreview)
+        assertEquals(CastPlaybackGate.Phase.Stopping, gate.state.value.phase)
+
+        val restarted = CastPlaybackGate(marker)
+        assertEquals(CastPlaybackGate.Phase.Uncertain, restarted.state.value.phase)
+        assertTrue(restarted.needsReconciliation)
+        assertFalse(restarted.state.value.allowExistingLocalFallback)
+        restarted.sessionEnded()
+        assertFalse(marker.read())
+        assertFalse(restarted.state.value.blocksPreview)
+    }
+
+    @Test fun failuresKeepAnExistingFallbackOnlyBeforeReceiverOwnership() {
+        val gate = CastPlaybackGate()
+        gate.sessionConnecting()
+        val generation = gate.requesting(song)
+        gate.uncertain("Load failed")
+        assertTrue(gate.state.value.allowExistingLocalFallback)
+        assertTrue(gate.state.value.blocksLocalStart)
+        gate.receiverReady(generation, song.id, song.uri)
+        gate.acknowledgeLocalStopped(generation)
+        gate.uncertain("Receiver disconnected")
+        assertFalse(gate.state.value.allowExistingLocalFallback)
+        assertTrue(gate.state.value.blocksLocalStart)
+    }
+
+    @Test fun failedLocalStopCannotBeOverriddenByRepeatedReceiverStatus() {
+        val gate = CastPlaybackGate()
+        gate.sessionConnecting()
+        val generation = gate.requesting(song)
+        gate.receiverReady(generation, song.id, song.uri)
+        assertTrue(gate.localStopFailed(generation, "Main player did not stop"))
+        gate.receiverReady(generation, song.id, song.uri)
+        assertFalse(gate.acknowledgeLocalStopped(generation))
+        assertEquals(CastPlaybackGate.Phase.Uncertain, gate.state.value.phase)
+        assertTrue(gate.state.value.handoffFailed)
+        assertFalse(gate.state.value.allowExistingLocalFallback)
+        assertEquals("Main player did not stop", gate.state.value.errorMessage)
+    }
+
+    @Test fun failedDurableWritesDoNotReleaseLocalSuppression() {
+        val gate = CastPlaybackGate(object : CastSessionMarker {
+            override fun read() = true
+            override fun write(unconfirmed: Boolean) = false
+        })
+        gate.sessionEnded()
+        assertTrue(gate.state.value.blocksLocalStart)
+        assertTrue(gate.needsReconciliation)
+        assertNotNull(gate.state.value.errorMessage)
+    }
+}

@@ -18,6 +18,7 @@ internal interface CastConnection : AutoCloseable {
         fun onEnding()
         fun onDisconnected()
         fun onConnectionFailed(message: String)
+        fun onInitializationFailed(message: String) = onConnectionFailed(message)
     }
 }
 

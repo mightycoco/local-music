@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -356,13 +357,132 @@ class GoogleCastRemoteStreamControllerTest {
         }
     }
 
-    private fun TestScope.fixture(connected: Boolean = true, mediaReady: Boolean = true): Fixture {
+    @Test
+    fun matchingPlayingOrPausedReceiverRequiresAcknowledgementOfTheLocalStop() = runTest {
+        for (status in listOf(RemoteStreamStatus.Playing, RemoteStreamStatus.Paused)) {
+            fixture(connected = false).use { fixture ->
+                fixture.controller.prepare(song)
+                fixture.connection.connect()
+                runCurrent()
+                val gate = fixture.controller.gate
+                val generation = gate.state.value.generation
+                fixture.media.loads.single().reply(CastCommandResult(success = true))
+                fixture.media.emit(song.uri, RemoteStreamStatus.Buffering)
+                assertEquals(CastPlaybackGate.Phase.Connecting, gate.state.value.phase)
+                assertTrue(gate.state.value.allowExistingLocalFallback)
+
+                fixture.media.emit(song.uri, status)
+                assertEquals(CastPlaybackGate.Phase.Remote, gate.state.value.phase)
+                assertFalse(gate.state.value.localHandoffComplete)
+                assertTrue(gate.acknowledgeLocalStopped(generation))
+                fixture.media.emit(song.uri, RemoteStreamStatus.Buffering)
+                assertTrue(gate.state.value.localHandoffComplete)
+                assertTrue(fixture.controller.state.value.localPlaybackStopped)
+                assertEquals(CastPlaybackGate.Phase.Remote, gate.state.value.phase)
+            }
+        }
+    }
+
+    @Test
+    fun locallyUnavailableStateDoesNotReleaseTheGateBeforeSessionEnd() = runTest {
+        val marker = MemoryCastSessionMarker()
+        fixture(connected = false, gate = CastPlaybackGate(marker)).use { fixture ->
+            fixture.controller.prepare(song)
+            fixture.connection.connect()
+            runCurrent()
+            fixture.media.emit(song.uri, RemoteStreamStatus.Playing)
+            val lateStatus = fixture.media.onStatusUpdated!!
+            fixture.controller.stopAndDisconnect()
+
+            assertEquals(RemoteStreamStatus.Unavailable, fixture.controller.state.value.status)
+            assertEquals(CastPlaybackGate.Phase.Stopping, fixture.controller.gate.state.value.phase)
+            assertTrue(marker.read())
+            lateStatus()
+            assertEquals(CastPlaybackGate.Phase.Stopping, fixture.controller.gate.state.value.phase)
+            fixture.connection.disconnect()
+            assertEquals(CastPlaybackGate.Phase.None, fixture.controller.gate.state.value.phase)
+            assertFalse(marker.read())
+        }
+    }
+
+    @Test
+    fun restartReconcilesTheSurvivingReceiverWithoutReplacingItsDifferentStream() = runTest {
+        val marker = MemoryCastSessionMarker(true)
+        fixture(connected = false, gate = CastPlaybackGate(marker)).use { fixture ->
+            fixture.controller.prepare(song)
+            val survivingUri = "https://example.com/surviving-receiver-stream"
+            fixture.media.snapshot = CastMediaSnapshot(survivingUri, RemoteStreamStatus.Paused)
+            fixture.connection.connect()
+            advanceUntilIdle()
+
+            assertTrue(fixture.media.loads.isEmpty())
+            assertEquals(RemoteStreamStatus.Paused, fixture.controller.state.value.status)
+            assertEquals(survivingUri, fixture.controller.gate.state.value.requestedUri)
+            assertNull(fixture.controller.gate.state.value.requestedSongId)
+            assertEquals(CastPlaybackGate.Phase.Remote, fixture.controller.gate.state.value.phase)
+            assertFalse(fixture.controller.gate.state.value.allowExistingLocalFallback)
+            assertTrue(marker.read())
+        }
+    }
+
+    @Test
+    fun receiverStopAndConnectionLossKeepOwnershipUntilConfirmedSessionTermination() = runTest {
+        fixture(connected = false).use { fixture ->
+            fixture.controller.prepare(song)
+            fixture.connection.connect()
+            runCurrent()
+            fixture.media.emit(song.uri, RemoteStreamStatus.Playing)
+            val gate = fixture.controller.gate
+            gate.acknowledgeLocalStopped(gate.state.value.generation)
+            fixture.media.emit(null, RemoteStreamStatus.Unavailable)
+            assertEquals(CastPlaybackGate.Phase.Uncertain, gate.state.value.phase)
+            assertTrue(gate.state.value.blocksPreview)
+            assertFalse(gate.state.value.allowExistingLocalFallback)
+            fixture.connection.listener?.onConnectionFailed("Connection interrupted")
+            assertEquals(CastPlaybackGate.Phase.Uncertain, gate.state.value.phase)
+            fixture.controller.close()
+            assertTrue(gate.needsReconciliation)
+        }
+    }
+
+    @Test
+    fun castInitializationFailureBlocksOnlyAnUnresolvedPreviousSession() = runTest {
+        for (pending in listOf(false, true)) {
+            fixture(connected = false, gate = CastPlaybackGate(MemoryCastSessionMarker(pending))).use { fixture ->
+                fixture.connection.listener?.onInitializationFailed("Cast unavailable")
+                assertEquals(pending, fixture.controller.gate.state.value.blocksLocalStart)
+                assertEquals(RemoteStreamStatus.Error, fixture.controller.state.value.status)
+            }
+        }
+    }
+
+    @Test
+    fun failedOwnershipPersistenceDoesNotSendAReceiverLoad() = runTest {
+        val gate = CastPlaybackGate(object : CastSessionMarker {
+            override fun read() = false
+            override fun write(unconfirmed: Boolean) = false
+        })
+        fixture(connected = false, gate = gate).use { fixture ->
+            fixture.controller.prepare(song)
+            fixture.connection.connect()
+            advanceUntilIdle()
+            assertTrue(fixture.media.loads.isEmpty())
+            assertEquals(RemoteStreamStatus.Error, fixture.controller.state.value.status)
+            assertTrue(gate.state.value.blocksLocalStart)
+        }
+    }
+
+    private fun TestScope.fixture(
+        connected: Boolean = true,
+        mediaReady: Boolean = true,
+        gate: CastPlaybackGate = CastPlaybackGate()
+    ): Fixture {
         val media = FakeMedia()
         val connection = FakeConnection(connected, if (mediaReady) media else null)
         return Fixture(
             connection,
             media,
-            GoogleCastRemoteStreamController(connection, StandardTestDispatcher(testScheduler))
+            GoogleCastRemoteStreamController(connection, StandardTestDispatcher(testScheduler), gate)
         )
     }
 

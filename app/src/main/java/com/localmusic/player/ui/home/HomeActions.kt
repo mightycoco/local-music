@@ -145,6 +145,8 @@ internal data class AppearanceActions(
 
 @Immutable
 internal data class PreferenceActions(
+    val setCrossfadeEnabled: (Boolean) -> Unit,
+    val setCrossfadeDurationSeconds: (Int) -> Unit,
     val setDefaultFilter: (LibraryFilter) -> Unit,
     val setDefaultSortOrder: (SortOrder) -> Unit,
     val setCarModeManuallyEnabled: (Boolean) -> Unit,

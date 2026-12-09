@@ -5,6 +5,8 @@ import androidx.paging.PagingData
 import com.localmusic.player.domain.model.*
 import com.localmusic.player.domain.repository.*
 import com.localmusic.player.domain.usecase.*
+import com.localmusic.player.playback.CrossfadeSettings
+import com.localmusic.player.playback.PlaybackPreferences
 import com.localmusic.player.playlist.*
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -65,6 +67,51 @@ class HomeViewModelRegressionTest {
         fixture.owner.clear()
         assertEquals(1, fixture.preview.closes)
         assertEquals(1, fixture.playback.closes)
+    }
+
+    @Test fun previewStopsOnRadioBrowserExitAndBackgroundButSurvivesRotation() = runTest(dispatcher) {
+        val fixture = fixture()
+        val station = RadioStation("station", "Radio", "https://example.com/live.mp3", null)
+        fixture.model.openRadioBrowser()
+        fixture.model.previewRadioStation(station)
+        fixture.model.onHostStopped(isChangingConfigurations = true)
+        assertEquals(station, fixture.preview.previewStation.value)
+        assertEquals(0, fixture.preview.stops)
+        fixture.model.selectScreen(HomeScreenDestination.RadioBrowser)
+        assertEquals(0, fixture.preview.stops)
+        fixture.model.selectScreen(HomeScreenDestination.Playlists)
+        assertNull(fixture.preview.previewStation.value)
+        assertEquals(1, fixture.preview.stops)
+        fixture.model.openRadioBrowser()
+        fixture.model.previewRadioStation(station)
+        fixture.model.onHostStopped(isChangingConfigurations = false)
+        assertNull(fixture.preview.previewStation.value)
+        assertEquals(2, fixture.preview.stops)
+    }
+
+    @Test fun crossfadeSettingsPersistAndObserveExternalChanges() = runTest(dispatcher) {
+        val storage = FakeSharedPreferences()
+        val preferences = PlaybackPreferences(storage)
+        val fixture = fixture(preferences = preferences)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.uiState.collect {} }
+        advanceUntilIdle()
+        assertFalse(fixture.model.uiState.value.isCrossfadeEnabled)
+        assertEquals(5, fixture.model.uiState.value.crossfadeDurationSeconds)
+        fixture.model.setCrossfadeEnabled(true)
+        fixture.model.setCrossfadeDurationSeconds(100)
+        advanceUntilIdle()
+        assertEquals(CrossfadeSettings(true, 30), preferences.crossfadeSettings())
+        assertEquals(30, fixture.model.uiState.value.crossfadeDurationSeconds)
+        fixture.model.setCrossfadeEnabled(false)
+        advanceUntilIdle()
+        assertEquals(CrossfadeSettings(false, 30), preferences.crossfadeSettings())
+        PlaybackPreferences(storage).setCrossfadeSettings(CrossfadeSettings(true, 1))
+        advanceUntilIdle()
+        assertTrue(fixture.model.uiState.value.isCrossfadeEnabled)
+        assertEquals(1, fixture.model.uiState.value.crossfadeDurationSeconds)
+        fixture.owner.clear()
+        runCurrent()
+        assertEquals(0, storage.listenerCount)
     }
 
     @Test fun changesMadeWhileInitialReadWaitsSurviveLoading() = runTest(dispatcher) {
@@ -183,7 +230,7 @@ class HomeViewModelRegressionTest {
     }
 
     private fun fixture(store: FakePlaylistStore = FakePlaylistStore(), playback: FakePlayback = FakePlayback(),
-        repository: FakeRepository = FakeRepository()): Fixture {
+        repository: FakeRepository = FakeRepository(), preferences: PlaybackPreferences? = null): Fixture {
         val preview = FakePreview()
         val model = HomeViewModel(
             library = LibraryDependencies(
@@ -200,7 +247,7 @@ class HomeViewModelRegressionTest {
                 saveRadioStation = SaveRadioStationUseCase(repository),
                 previewController = preview
             ),
-            playback = PlaybackDependencies(controller = playback, playlistStore = store),
+            playback = PlaybackDependencies(controller = playback, playlistStore = store, playbackPreferences = preferences),
             ioDispatcher = dispatcher,
             computationDispatcher = dispatcher
         )

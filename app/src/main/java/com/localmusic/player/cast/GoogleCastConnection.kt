@@ -73,8 +73,8 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
         }
 
         override fun onSessionEnded(session: CastSession, error: Int) {
-            if (error != 0) Log.w(LOG_TAG, "Cast session ended: $error")
-            sessionDisconnected(session)
+            if (error == 0) sessionDisconnected(session)
+            else sessionFailed(session, "Cast session ended unexpectedly", error)
         }
 
         override fun onSessionResuming(session: CastSession, sessionId: String) {
@@ -90,8 +90,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
         }
 
         override fun onSessionSuspended(session: CastSession, reason: Int) {
-            Log.w(LOG_TAG, "Cast session suspended: $reason")
-            sessionDisconnected(session)
+            sessionFailed(session, "Cast connection interrupted", reason)
         }
     }
 
@@ -105,9 +104,13 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
                         activeSession = manager.currentCastSession
                         manager.addSessionManagerListener(sessionListener, CastSession::class.java)
                         // Restore receiver ownership even when the app starts with an active session.
-                        if (ending) manager.endCurrentSession(true)
+                        if (ending && activeSession != null) manager.endCurrentSession(true)
                         else if (connected) listener?.onConnected()
                         else if (activeSession != null) listener?.onConnecting()
+                        else {
+                            ending = false
+                            listener?.onDisconnected()
+                        }
                     }
                 }
                 .addOnFailureListener { error -> initializationFailed(error) }
@@ -123,7 +126,14 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
         detachMedia()
         // Ending the receiver application stops its audio too. Sending media STOP and
         // immediately disconnecting would race that asynchronous media command.
-        sessionManager?.endCurrentSession(true)
+        sessionManager?.let { manager ->
+            if (manager.currentCastSession != null) manager.endCurrentSession(true)
+            else {
+                activeSession = null
+                ending = false
+                listener?.onDisconnected()
+            }
+        }
     }
 
     override fun close() {
@@ -147,7 +157,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
     private fun initializationFailed(error: Exception) {
         if (closed) return
         Log.w(LOG_TAG, "Cast initialization failed", error)
-        listener?.onConnectionFailed("Cast is unavailable on this device. Try reopening the app.")
+        listener?.onInitializationFailed("Cast is unavailable on this device. Try reopening the app.")
     }
 
     private fun sessionConnected(session: CastSession) {
@@ -280,6 +290,7 @@ private val CAST_INITIALIZER = Executors.newSingleThreadExecutor { runnable ->
 internal fun configureCastButton(context: Context, button: MediaRouteButton) {
     button.isEnabled = false
     try {
+        SharedCastPlayback.get(context).ensureSessionObservation()
         CastContext.getSharedInstance(context.applicationContext, CAST_INITIALIZER)
             .addOnSuccessListener {
                 button.doOnAttach {

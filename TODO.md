@@ -92,24 +92,35 @@
 
 ## Remaining Prompt Requirements
 
-- [ ] Add Google Cast handoff for online HTTP(S) streams.
+- [x] Implement Google Cast handoff for online HTTP(S) streams; physical receiver validation remains below.
 	- [x] Configure the Default Media Receiver and show the standard Cast chooser only for eligible Now Playing streams.
 	- [ ] Validate Citation Oasis discovery and receiver-side playback with a known HTTPS MP3 and a saved app stream.
-	- [x] Add remote stream state, URI load orchestration, confirmed-playing local pause, and remote play/pause controls.
+	- [x] Add remote stream state, URI load orchestration, acknowledged stop of both main engines after receiver playback/adoption, and remote play/pause controls.
 	- [x] Make the standard Cast dialog stop receiver playback, bound startup retries, and display connection status/errors.
 	- [x] Add fake-connection JVM coverage for startup, retry, stop/disconnect cancellation, and stale callbacks.
+	- [x] Retain shared Cast observation beyond UI/service leases and reconcile a durable unresolved-session marker after process restart.
+	- [x] Keep preview/local-start suppression through receiver buffering, errors, delayed stopping, and stale handoff acknowledgements.
 	- [ ] On Citation Oasis, verify repeated first-selection starts, Stop casting silencing the speaker, rotation, background/reconnect, and stop during connection; record any remaining `LocalMusicCast` log codes.
 	- [ ] Add a dedicated remote stop/disconnect action and remote-owned control states to Now Playing.
-	- [ ] Add focused state-machine, ViewModel, and Now Playing UI tests.
+	- [x] Add focused ownership-gate, lifetime, reconciliation, and handoff state tests.
+	- [ ] Add dedicated Now Playing Cast UI coverage on a receiver-capable device.
 
-- [ ] Add configurable crossfade for automatic transitions between local queue songs.
-	- [ ] Use two coordinated Media3 players to preload the next song and overlap decoded audio while fading the current player out and the next player in.
-	- [ ] Apply crossfade only when playback advances automatically at the end of a song; manual song selection, Previous, Next, seeking, and queue-item selection must switch normally without crossfade.
-	- [ ] Add a persisted Settings switch to enable or disable crossfade.
-	- [ ] Add a Settings slider for a crossfade duration from 5 to 30 seconds, enabled only while crossfade is on.
-	- [ ] Bound the effective overlap for short tracks and skip crossfade for unknown-duration media, online streams, playback errors, and unavailable next items.
-	- [ ] Keep MediaSession state, queue position, shuffle/repeat behavior, notification controls, audio focus, and visualizer output coherent while player ownership changes.
-	- [ ] Add focused unit and playback tests for automatic overlap timing, configured duration limits, disabled behavior, manual-transition bypass, cancellation, and failure fallback.
+- [x] Implement configurable crossfade for automatic transitions between local queue songs.
+	- [x] Use two coordinated Media3 engines behind one logical Player to preload and overlap decoded audio with complementary gains.
+	- [x] Keep manual song selection, Previous, Next, seeking, and queue-item selection on the normal non-crossfading path.
+	- [x] Add a persisted Settings switch, initially disabled, and include it in settings import/export.
+	- [x] Add a Settings slider from 0 to 30 seconds, enabled while crossfade is on; remember 5 seconds by default.
+	- [x] Bound overlap for short tracks and bypass unknown-duration media, streams, self-repeat, and unavailable or failed successors.
+	- [x] Coordinate one MediaSession, stable queue identities, shuffle/repeat, history, per-engine visualizer processing, and service-owned audio focus.
+	- [x] Move separate radio preview into the service and require a completed stop/release barrier for both main engines before preview starts.
+	- [x] Add unit and real-player tests for timing, 30-second overlap, three-song engine reuse, pause/resume, ownership transfer, and background MediaController resume.
+- [ ] Complete crossfade release and device validation.
+	- [x] Pass the API 35 instrumentation suite, including stale-command acknowledgement and release-failure regressions (29 tests).
+	- [x] Validate signed GitHub release APK and Play release AAB packaging, release lint, and the shared production signing certificate.
+	- [ ] Run playback, preview-stop, focus, and background scenarios on API 26.
+	- [ ] Verify speaker/headset/Bluetooth acoustic quality, clicks/dropouts, formats, and system audio-effect/offload compatibility on physical hardware.
+	- [ ] Run the Citation Oasis start/stop/reconnect matrix with crossfade enabled and disabled.
+	- [ ] Measure feature-off startup and overlap CPU, allocations, and battery use against the baseline.
 
 - [ ] Verify all required local formats on device and document Media3 fallback behavior: MP3, AAC, M4A, FLAC, WAV, AIFF, OGG, and Opus.
 - [x] Complete Home filters: Artists, Albums, Genres, and Folders provide local drill-down browsing.
@@ -135,4 +146,4 @@
 - [x] Continue the class/function-size, KDoc coverage, duplicate UI-flow, and Mermaid documentation review. The home shell now delegates library, playlist, settings, Now Playing, shared song-list, artwork/visualizer, and mini-player UI to focused Compose files.
 - [x] Select and integrate MusicBrainz and Cover Art Archive with rate-limit handling, attribution, privacy disclosure, error handling, and cache behavior. It must never supply audio playback or a cloud music library.
 - [x] Add bounded automatic reconnection for transient HTTP(S) live-stream read failures while preserving terminal playback errors after retries are exhausted.
-- [x] Add playlist-scoped Radio Browser actions and a replaceable station preview player that pauses main playback.
+- [x] Add playlist-scoped Radio Browser actions and separate foreground station preview that waits for both main engines to stop/release.

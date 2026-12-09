@@ -1,13 +1,9 @@
 package com.localmusic.player.playback
 
-import android.content.ComponentName
 import android.content.Context
-import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
-import androidx.media3.session.SessionToken
-import com.google.common.util.concurrent.ListenableFuture
 import com.localmusic.player.domain.model.Song
 import com.localmusic.player.domain.repository.PlaybackController
 import com.localmusic.player.domain.repository.PlaybackSnapshot
@@ -28,7 +24,7 @@ class Media3PlaybackController(
     private val context: Context,
     private val queueFactory: PlaybackQueueFactory = PlaybackQueueFactory()
 ) : PlaybackController {
-    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private val connection = PlaybackSessionConnection(context)
 
     override fun observePlayback(): Flow<PlaybackSnapshot> =
         callbackFlow {
@@ -70,7 +66,7 @@ class Media3PlaybackController(
             }
 
             val visualizerCollector = launch {
-                PlaybackAudioProcessor.levels.collect { levels ->
+                PlaybackVisualizer.levels.collect { levels ->
                     visualizerLevels.set(levels)
                     emitSnapshot()
                 }
@@ -83,9 +79,17 @@ class Media3PlaybackController(
                 }
             }
 
+            val errorCollector = launch {
+                PlaybackServiceCommands.error.collect { error ->
+                    if (controller == null && error != null) trySend(PlaybackSnapshot(errorMessage = error))
+                    else emitSnapshot()
+                }
+            }
+
             awaitClose {
                 ticker.cancel()
                 visualizerCollector.cancel()
+                errorCollector.cancel()
                 listener?.let { controller?.removeListener(it) }
             }
         }
@@ -96,7 +100,7 @@ class Media3PlaybackController(
         if (queue.isEmpty()) return
         val startIndex = songs.indexOfFirst { it.id == startSongId }.coerceAtLeast(0)
 
-        withController { controller ->
+        sendMainCommand { controller ->
             controller.setMediaItems(queue, startIndex, 0L)
             controller.prepare()
             controller.play()
@@ -108,7 +112,7 @@ class Media3PlaybackController(
         if (queue.isEmpty()) return
         val startIndex = songs.indexOfFirst { it.id == startSongId }.coerceAtLeast(0)
 
-        withController { controller ->
+        sendMainCommand { controller ->
             controller.setMediaItems(queue, startIndex, 0L)
             controller.prepare()
             controller.pause()
@@ -117,10 +121,10 @@ class Media3PlaybackController(
 
     override fun synchronizeQueue(songs: List<Song>, currentSongId: String?) {
         val queue = queueFactory.createQueue(songs)
-        withController { controller ->
+        sendMainCommand { controller ->
             if (queue.isEmpty()) {
                 controller.clearMediaItems()
-                return@withController
+                return@sendMainCommand
             }
             val retainedSongId = currentSongId?.takeIf { id -> songs.any { it.id == id } }
             val startIndex = songs.indexOfFirst { it.id == retainedSongId }.coerceAtLeast(0)
@@ -139,12 +143,12 @@ class Media3PlaybackController(
 
     override fun enqueue(song: Song) {
         val item = queueFactory.createQueue(listOf(song)).singleOrNull() ?: return
-        withController { controller -> controller.addMediaItem(item) }
+        sendMainCommand(supersedesPlayback = false) { controller -> controller.addMediaItem(item) }
     }
 
     override fun enqueueAndPlay(song: Song) {
         val item = queueFactory.createQueue(listOf(song)).singleOrNull() ?: return
-        withController { controller ->
+        sendMainCommand { controller ->
             val existingIndex =
                 (0 until controller.mediaItemCount).firstOrNull { index ->
                     controller.getMediaItemAt(index).mediaId == song.id
@@ -159,38 +163,38 @@ class Media3PlaybackController(
     }
 
     override fun clearQueue() {
-        withController { controller -> controller.clearMediaItems() }
+        sendMainCommand { controller -> controller.clearMediaItems() }
     }
 
     override fun resume() {
-        withController { controller -> controller.play() }
+        sendMainCommand { controller -> controller.play() }
     }
 
     override fun pause() {
-        withController { controller -> controller.pause() }
+        sendMainCommand { controller -> controller.pause() }
     }
 
     override fun skipToNext() {
-        withController { controller -> controller.seekToNextMediaItem() }
+        sendMainCommand { controller -> controller.seekToNextMediaItem() }
     }
 
     override fun skipToPrevious() {
-        withController { controller -> controller.seekToPreviousMediaItem() }
+        sendMainCommand { controller -> controller.seekToPreviousMediaItem() }
     }
 
     override fun seekTo(progress: Float) {
-        withController { controller ->
-            val duration = controller.duration.takeIf { it > 0 } ?: return@withController
+        sendMainCommand { controller ->
+            val duration = controller.duration.takeIf { it > 0 } ?: return@sendMainCommand
             controller.seekTo((duration * progress.coerceIn(0f, 1f)).toLong())
         }
     }
 
     override fun setShuffleEnabled(enabled: Boolean) {
-        withController { controller -> controller.shuffleModeEnabled = enabled }
+        sendMainCommand(supersedesPlayback = false) { controller -> controller.shuffleModeEnabled = enabled }
     }
 
     override fun setRepeatMode(mode: RepeatMode) {
-        withController { controller ->
+        sendMainCommand(supersedesPlayback = false) { controller ->
             controller.repeatMode =
                 when (mode) {
                     RepeatMode.Off -> Player.REPEAT_MODE_OFF
@@ -201,53 +205,16 @@ class Media3PlaybackController(
     }
 
     override fun setVisualizerEnabled(enabled: Boolean) {
-        PlaybackAudioProcessor.setEnabled(enabled)
+        PlaybackVisualizer.setEnabled(enabled)
     }
 
-    override fun close() {
-        controllerFuture?.let(MediaController::releaseFuture)
-        controllerFuture = null
+    override fun close() = connection.close()
+
+    private fun withController(command: (MediaController) -> Unit) = connection.withController(action = command)
+
+    private fun sendMainCommand(supersedesPlayback: Boolean = true, command: (Player) -> Unit) {
+        connection.send(supersedesPlayback) { service -> service.applyMainCommand(command) }
     }
-
-    private fun withController(
-        canRetry: Boolean = true,
-        command: (MediaController) -> Unit
-    ) {
-        val existingFuture = controllerFuture
-        val future =
-            if (existingFuture == null || existingFuture.isCancelled ||
-                (existingFuture.isDone && runCatching(existingFuture::get).getOrNull()?.isConnected != true)
-            ) {
-                existingFuture?.let(MediaController::releaseFuture)
-                MediaController.Builder(context, sessionToken()).buildAsync().also {
-                    controllerFuture = it
-                }
-            } else {
-                existingFuture
-            }
-        future.addListener(
-            {
-                val controller = runCatching(future::get).getOrNull()
-                if (controller?.isConnected == true) {
-                    val commandResult = runCatching { command(controller) }
-                    if (commandResult.isFailure && controllerFuture === future) {
-                        controllerFuture = null
-                        MediaController.releaseFuture(future)
-                        if (canRetry) withController(canRetry = false, command = command)
-                    }
-                } else if (controllerFuture === future) {
-                    controllerFuture = null
-                    MediaController.releaseFuture(future)
-                    if (canRetry) withController(canRetry = false, command = command)
-                }
-            },
-            ContextCompat.getMainExecutor(context)
-        )
-    }
-
-    private fun sessionToken(): SessionToken =
-        SessionToken(context, ComponentName(context, LocalMusicPlaybackService::class.java))
-
     private fun MediaController.toPlaybackSnapshot(
         visualizerLevels: List<Float>,
         queueIds: List<String>
@@ -268,7 +235,7 @@ class Media3PlaybackController(
                     else -> RepeatMode.Off
                 },
             visualizerLevels = visualizerLevels,
-            errorMessage = playerError?.cause?.message ?: playerError?.message
+            errorMessage = PlaybackServiceCommands.error.value ?: playerError?.cause?.message ?: playerError?.message
         )
 
     private fun Player.queueSongIds(): List<String> =

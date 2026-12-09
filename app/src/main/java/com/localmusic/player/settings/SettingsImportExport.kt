@@ -1,5 +1,7 @@
 package com.localmusic.player.settings
 
+import com.localmusic.player.playback.CrossfadeSettings
+
 /** Lightweight settings import/export format for source-first local backups. */
 class SettingsImportExport {
     fun export(bundle: SettingsBundle): String = buildString {
@@ -8,6 +10,8 @@ class SettingsImportExport {
         appendLine("lastSelectedSort=${bundle.lastSelectedSort}")
         appendLine("externalArtworkDownloadEnabled=${bundle.externalArtworkDownloadEnabled}")
         appendLine("visualizerPreferred=${bundle.visualizerPreferred}")
+        appendLine("crossfadeEnabled=${bundle.crossfadeEnabled}")
+        appendLine("crossfadeDurationSeconds=${bundle.crossfadeDurationSeconds.coerceIn(0, CrossfadeSettings.MAX_DURATION_SECONDS)}")
     }
 
     fun parse(content: String): SettingsBundle {
@@ -26,7 +30,10 @@ class SettingsImportExport {
                 lastSelectedSort = values["lastSelectedSort"].orEmpty(),
                 externalArtworkDownloadEnabled =
                         values["externalArtworkDownloadEnabled"]?.toBoolean() ?: true,
-                visualizerPreferred = values["visualizerPreferred"]?.toBoolean() ?: false
+                visualizerPreferred = values["visualizerPreferred"]?.toBoolean() ?: false,
+                crossfadeEnabled = values["crossfadeEnabled"]?.toBooleanStrictOrNull() ?: false,
+                crossfadeDurationSeconds = values["crossfadeDurationSeconds"]?.toIntOrNull()
+                    ?.coerceIn(0, CrossfadeSettings.MAX_DURATION_SECONDS) ?: CrossfadeSettings.DEFAULT_DURATION_SECONDS
         )
     }
 }

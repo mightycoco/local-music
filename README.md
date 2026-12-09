@@ -20,6 +20,8 @@ This repository currently contains a buildable local-playback foundation and sel
 - Instant metadata search, filters, sorting, and adaptive library layout.
 - Persistent favourites with song-row toggle controls.
 - Media3 playback service, queue mapping, and song-tap playback.
+- Optional 0–30 second crossfade between automatic local-song transitions, with one public player and queue.
+- Separate foreground radio preview that waits for both main engines to stop before starting.
 - Persistent M3U playlist import/export, basic creation/deletion, and Queue persistence with Media3 enqueue support.
 - Embedded album-art extraction, disk cache pruning, and song-list thumbnails.
 - Bluetooth car-audio detection, runtime Bluetooth permission handling, settings import/export, and license foundations.
@@ -139,6 +141,10 @@ GitHub Actions references are pinned to reviewed commit SHAs and the Gradle wrap
 When updating verification metadata, validate without signing credentials using refreshed dependency resolution: `./gradlew testGithubDebugUnitTest testPlayDebugUnitTest assembleGithubDevelopment --dependency-verification strict --refresh-dependencies` (use `gradlew.bat` on Windows). A warm cache can hide missing metadata checksums that a fresh CI runner needs. If verification reports an omitted artifact, compare it with the upstream repository's published checksum and add only the verified entry; keep existing checksums and strict verification intact.
 
 ## Development Notes
+
+Settings → Playback provides **Crossfade between songs** and a **0–30 second** duration slider. Crossfade starts disabled, remembers a default duration of 5 seconds, and applies only to automatic transitions between eligible local songs. Manual selection, seeking, radio streams, previews, and casting do not crossfade. A duration of 0 keeps ordinary sequential playback.
+
+Radio preview uses a separate service-owned player after both main engines have stopped. Preview stops when leaving Radio Browser or backgrounding the app and is unavailable while Cast ownership is active or unresolved. Main playback resumes only on an explicit playback action. See [Architecture](ARCHITECTURE.md#crossfade-playback) for playback ownership and [TODO](TODO.md) for outstanding device verification.
 
 - Settings → About includes **What's new**, which displays the installed app's bundled changelog with GitHub-flavoured Markdown, and a distribution-specific update action. GitHub builds offer **Check for updates**, which checks published stable GitHub Releases. Play builds open Google Play and never request permission to install unknown apps. A newer release with the expected APK changes the action to **Install vX.Y.Z**. Android's per-app installation permission screen is opened when needed, followed by the standard package installer for confirmation. Updates must use the same application identity and compatible signing key; GitHub release APKs cannot replace differently signed debug or store builds.
 - Local files remain the primary library. Online radio streams may be played locally and handed to compatible Google Cast devices; local files are not exposed or served over the LAN.

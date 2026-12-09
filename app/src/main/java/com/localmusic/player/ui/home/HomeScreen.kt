@@ -2,12 +2,15 @@ package com.localmusic.player.ui.home
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -71,6 +74,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.localmusic.player.bluetooth.CarAudioDevice
@@ -112,6 +118,16 @@ internal const val NO_ARTWORK_THUMB_GLYPH = ".°•"
 @Composable
 fun HomeRoute(viewModel: HomeViewModel, uiState: HomeUiState) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.onHostStopped(context.hostActivity()?.isChangingConfigurations == true)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val rootView = LocalView.current
     val coroutineScope = rememberCoroutineScope()
     val librarySongs = viewModel.libraryPagingData.collectAsLazyPagingItems()
@@ -441,6 +457,8 @@ fun HomeRoute(viewModel: HomeViewModel, uiState: HomeUiState) {
                         ),
                     preferences =
                         PreferenceActions(
+                            setCrossfadeEnabled = viewModel::setCrossfadeEnabled,
+                            setCrossfadeDurationSeconds = viewModel::setCrossfadeDurationSeconds,
                             setDefaultFilter = viewModel::setDefaultFilter,
                             setDefaultSortOrder = viewModel::setDefaultSortOrder,
                             setCarModeManuallyEnabled = viewModel::setCarModeManuallyEnabled,
@@ -831,3 +849,9 @@ private fun BluetoothDevice.safeAddress(): String? = runCatching { address }.get
 @SuppressLint("MissingPermission")
 private fun BluetoothDevice.safeName(): String =
     runCatching { name }.getOrNull()?.takeIf(String::isNotBlank) ?: "Bluetooth audio device"
+
+private tailrec fun Context.hostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.hostActivity()
+    else -> null
+}

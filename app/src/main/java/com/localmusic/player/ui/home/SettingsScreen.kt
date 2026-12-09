@@ -17,6 +17,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,13 +27,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.localmusic.player.BuildConfig
 import com.localmusic.player.domain.model.LibraryFilter
 import com.localmusic.player.domain.model.SortOrder
+import com.localmusic.player.playback.CrossfadeSettings
 import com.localmusic.player.settings.OpenSourceLicenseNotice
 import com.localmusic.player.settings.OpenSourceLicenses
 import com.localmusic.player.ui.theme.AppThemeMode
+import kotlin.math.roundToInt
 
 @Composable
 internal fun SettingsContent(
@@ -84,6 +90,38 @@ internal fun SettingsContent(
                 onCheckedChange = actions.appearance.setVisualizerPreferred
             )
         }
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(text = "Playback", style = MaterialTheme.typography.bodyLarge)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                text = "Crossfade between songs",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyLarge
+            )
+            Switch(
+                checked = uiState.isCrossfadeEnabled,
+                onCheckedChange = actions.preferences.setCrossfadeEnabled,
+                modifier = Modifier.semantics { contentDescription = "Crossfade between songs" }
+            )
+        }
+        val crossfadeSeconds = uiState.crossfadeDurationSeconds.coerceIn(0, CrossfadeSettings.MAX_DURATION_SECONDS)
+        val crossfadeValue = if (crossfadeSeconds == 1) "1 second" else "$crossfadeSeconds seconds"
+        Text(text = "Crossfade duration: $crossfadeValue", style = MaterialTheme.typography.bodyMedium)
+        Slider(
+            value = crossfadeSeconds.toFloat(),
+            onValueChange = { actions.preferences.setCrossfadeDurationSeconds(it.roundToInt().coerceIn(0, CrossfadeSettings.MAX_DURATION_SECONDS)) },
+            valueRange = 0f..CrossfadeSettings.MAX_DURATION_SECONDS.toFloat(),
+            steps = CrossfadeSettings.MAX_DURATION_SECONDS - 1,
+            enabled = uiState.isCrossfadeEnabled,
+            modifier = Modifier.fillMaxWidth().semantics {
+                contentDescription = "Crossfade duration"
+                stateDescription = crossfadeValue
+            }
+        )
+        Text(
+            text = "Blend local songs during automatic playback. Does not apply to radio, previews, or casting. 0 seconds means no overlap.",
+            style = MaterialTheme.typography.bodySmall
+        )
         Spacer(modifier = Modifier.height(16.dp))
         Text(text = "Library defaults", style = MaterialTheme.typography.bodyLarge)
         LibraryDefaultMenu(

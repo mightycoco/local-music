@@ -16,6 +16,7 @@ import com.localmusic.player.domain.model.RemoteStreamStatus
 import com.localmusic.player.domain.model.Song
 import com.localmusic.player.domain.model.SortOrder
 import com.localmusic.player.domain.repository.RepeatMode
+import com.localmusic.player.playback.CrossfadeSettings
 import com.localmusic.player.playlist.M3uPlaylist
 import com.localmusic.player.playlist.M3uPlaylistCodec
 import com.localmusic.player.playlist.M3uPlaylistEntry
@@ -109,6 +110,7 @@ class HomeViewModel(
         MutableStateFlow(artworkPreferences?.isExternalArtworkDownloadEnabled() ?: false)
     private val isVisualizerPreferred =
         MutableStateFlow(artworkPreferences?.isVisualizerPreferred() ?: false)
+    private val crossfadeSettings = MutableStateFlow(playbackPreferences?.crossfadeSettings() ?: CrossfadeSettings())
     private val isCarAudioDetected = MutableStateFlow(false)
     private val isCarModeManuallyEnabled =
         MutableStateFlow(carModePreferences?.isManuallyEnabled() ?: false)
@@ -143,6 +145,9 @@ class HomeViewModel(
 
 
     init {
+        viewModelScope.launch(operationErrors) {
+            playbackPreferences?.observeCrossfadeSettings()?.collect { crossfadeSettings.value = it }
+        }
         viewModelScope.launch(operationErrors) {
             playbackQueueSongIds.collectLatest { ids ->
                 val missing = ids.filterNot(playbackSongsById.value::containsKey)
@@ -208,14 +213,7 @@ class HomeViewModel(
         viewModelScope.launch(operationErrors) {
             remoteStreamController?.state?.collect { remoteState ->
                 remoteStreamState.value = remoteState
-                val currentSong = playbackSongsById.value[nowPlayingSongId.value]
-                if (remoteHandoffCoordinator.shouldPauseLocal(remoteState, currentSong)) {
-                    operationResult { playbackController.pause() }
-                        .onSuccess { remoteHandoffCoordinator.markLocalPaused(remoteState) }
-                        .onFailure { error ->
-                            refreshError.value = error.message ?: "Could not pause local playback"
-                        }
-                }
+                // The service publishes the acknowledged stop of both main engines.
             }
         }
     }
@@ -284,6 +282,9 @@ class HomeViewModel(
             .combine(artworkCacheSizeBytes) { state, cacheSizeBytes ->
                 state.copy(artworkCacheSizeBytes = cacheSizeBytes)
             }
+            .combine(crossfadeSettings) { state, crossfade ->
+                state.copy(isCrossfadeEnabled = crossfade.enabled, crossfadeDurationSeconds = crossfade.durationSeconds)
+            }
 
     private val radioBrowserState =
         combine(
@@ -336,6 +337,8 @@ class HomeViewModel(
                 themeMode = status.themeMode,
                 isExternalArtworkDownloadEnabled = status.isExternalArtworkDownloadEnabled,
                 isVisualizerPreferred = status.isVisualizerPreferred,
+                isCrossfadeEnabled = status.isCrossfadeEnabled,
+                crossfadeDurationSeconds = status.crossfadeDurationSeconds,
                 isRefreshing = status.isRefreshing,
                 refreshError = status.refreshError,
                 radioSearchQuery = radio.radioSearchQuery,
@@ -451,6 +454,16 @@ class HomeViewModel(
         selectSortOrder(order)
     }
 
+    fun setCrossfadeEnabled(enabled: Boolean) {
+        crossfadeSettings.update { it.copy(enabled = enabled) }
+        playbackPreferences?.setCrossfadeEnabled(enabled)
+    }
+
+    fun setCrossfadeDurationSeconds(seconds: Int) {
+        crossfadeSettings.update { it.copy(durationSeconds = seconds).validated() }
+        playbackPreferences?.setCrossfadeDurationSeconds(seconds)
+    }
+
     fun updateSearchQuery(query: String) {
         searchQuery.value = query
     }
@@ -486,6 +499,9 @@ class HomeViewModel(
     }
 
     fun selectScreen(destination: HomeScreenDestination) {
+        if (selectedScreen.value == HomeScreenDestination.RadioBrowser && destination != HomeScreenDestination.RadioBrowser) {
+            stopRadioPreview()
+        }
         selectedScreen.value = destination
         if (destination != HomeScreenDestination.NowPlaying) {
             playbackController.setVisualizerEnabled(false)
@@ -905,12 +921,16 @@ class HomeViewModel(
     }
 
     fun previewRadioStation(station: RadioStation) {
-        playbackController.pause()
+        queueMutationGeneration++
         previewController.play(station)
     }
 
     fun stopRadioPreview() {
         previewController.stop()
+    }
+
+    fun onHostStopped(isChangingConfigurations: Boolean) {
+        if (!isChangingConfigurations) stopRadioPreview()
     }
 
     fun addRadioStationToPlaylist(station: RadioStation, playlistName: String) {

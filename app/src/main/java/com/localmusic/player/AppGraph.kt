@@ -9,7 +9,7 @@ import com.localmusic.player.artwork.ArtworkDiskCache
 import com.localmusic.player.artwork.ArtworkPreferences
 import com.localmusic.player.artwork.EmbeddedArtworkExtractor
 import com.localmusic.player.bluetooth.CarModePreferences
-import com.localmusic.player.cast.GoogleCastRemoteStreamController
+import com.localmusic.player.cast.SharedCastPlayback
 import com.localmusic.player.data.database.LocalMusicDatabase
 import com.localmusic.player.data.mediastore.CompositeMusicScanner
 import com.localmusic.player.data.mediastore.MediaStoreMusicScanner
@@ -145,7 +145,7 @@ internal object AppGraph {
                     applicationContext.getSharedPreferences("local-music-car-mode", Context.MODE_PRIVATE)
                 )
             ),
-            createRemoteStreamController = { GoogleCastRemoteStreamController(applicationContext) }
+            createRemoteStreamController = { SharedCastPlayback.get(applicationContext).acquireController() }
         )
     }
 }

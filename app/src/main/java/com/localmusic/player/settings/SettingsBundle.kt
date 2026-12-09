@@ -5,5 +5,7 @@ data class SettingsBundle(
         val carModeEnabled: Boolean,
         val lastSelectedSort: String,
         val externalArtworkDownloadEnabled: Boolean = true,
-        val visualizerPreferred: Boolean = false
+        val visualizerPreferred: Boolean = false,
+        val crossfadeEnabled: Boolean = false,
+        val crossfadeDurationSeconds: Int = 5
 )
