@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -27,8 +29,6 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.PlaylistAdd
-import androidx.compose.material.icons.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.RepeatOne
 import androidx.compose.material.icons.outlined.Shuffle
@@ -213,7 +213,7 @@ internal fun NowPlayingContent(
                         },
                     headlineContent = { Text("Add to playlist") },
                     leadingContent = {
-                        Icon(imageVector = Icons.Outlined.PlaylistAdd, contentDescription = null)
+                        Icon(imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = null)
                     }
                 )
                 ListItem(
@@ -224,7 +224,7 @@ internal fun NowPlayingContent(
                         },
                     headlineContent = { Text("Add to queue") },
                     leadingContent = {
-                        Icon(imageVector = Icons.Outlined.QueueMusic, contentDescription = null)
+                        Icon(imageVector = Icons.AutoMirrored.Outlined.QueueMusic, contentDescription = null)
                     }
                 )
                 ListItem(
@@ -235,7 +235,7 @@ internal fun NowPlayingContent(
                         },
                     headlineContent = { Text("Show queue") },
                     leadingContent = {
-                        Icon(imageVector = Icons.Outlined.QueueMusic, contentDescription = null)
+                        Icon(imageVector = Icons.AutoMirrored.Outlined.QueueMusic, contentDescription = null)
                     }
                 )
             }
