@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0 (minor release)
+
+- refactor: simplify library models and dependency wiring (f3db3c1)
+- feat: add configurable crossfade with preview and Cast isolation (df8f2db)
+
 ## 0.4.0 (minor release)
 
 - fix: unify signing for local and GitHub APKs (206a3dd)
