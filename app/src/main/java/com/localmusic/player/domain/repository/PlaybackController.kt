@@ -10,7 +10,8 @@ interface PlaybackController {
     fun restoreQueue(songs: List<Song>, startSongId: String)
     fun synchronizeQueue(songs: List<Song>, currentSongId: String?)
     fun enqueue(song: Song)
-    fun enqueueAndPlay(song: Song)
+    /** Reuses or appends the song; false preserves the service's current play/pause intent. */
+    fun enqueueAndSelect(song: Song, startPlayback: Boolean = true)
     fun clearQueue()
     fun resume()
     fun pause()

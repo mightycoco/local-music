@@ -9,6 +9,7 @@ import androidx.room.Upsert
 import androidx.paging.PagingSource
 import androidx.sqlite.db.SupportSQLiteQuery
 import com.localmusic.player.domain.model.LibraryFacet
+import com.localmusic.player.domain.model.LibraryQuery
 import com.localmusic.player.domain.model.Song
 import kotlinx.coroutines.flow.Flow
 
@@ -21,6 +22,19 @@ interface SongDao {
 
     @RawQuery(observedEntities = [SongEntity::class])
     fun observeFacetCounts(query: SupportSQLiteQuery): Flow<List<LibraryFacet>>
+
+    @RawQuery
+    suspend fun songForQuery(query: SupportSQLiteQuery): Song?
+
+    @Transaction
+    suspend fun adjacentLibrarySong(query: LibraryQuery, currentSongId: String?, forward: Boolean): Song? {
+        val nowMillis = System.currentTimeMillis()
+        val current = currentSongId?.let { songForQuery(query.toCurrentSongQuery(it, nowMillis)) }
+        for (candidate in query.toAdjacentSongQueries(current, forward, nowMillis)) {
+            songForQuery(candidate)?.let { return it }
+        }
+        return null
+    }
 
     @Upsert
     suspend fun upsertAll(songs: List<SongEntity>)

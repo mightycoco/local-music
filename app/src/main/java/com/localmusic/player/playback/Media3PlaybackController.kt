@@ -146,7 +146,7 @@ class Media3PlaybackController(
         sendMainCommand(supersedesPlayback = false) { controller -> controller.addMediaItem(item) }
     }
 
-    override fun enqueueAndPlay(song: Song) {
+    override fun enqueueAndSelect(song: Song, startPlayback: Boolean) {
         val item = queueFactory.createQueue(listOf(song)).singleOrNull() ?: return
         sendMainCommand { controller ->
             val existingIndex =
@@ -157,8 +157,10 @@ class Media3PlaybackController(
                 controller.addMediaItem(item)
             }
             controller.seekTo(targetIndex, 0L)
-            if (controller.playbackState == Player.STATE_IDLE) controller.prepare()
-            controller.play()
+            if ((startPlayback || controller.playWhenReady) && controller.playbackState == Player.STATE_IDLE) {
+                controller.prepare()
+            }
+            if (startPlayback) controller.play()
         }
     }
 

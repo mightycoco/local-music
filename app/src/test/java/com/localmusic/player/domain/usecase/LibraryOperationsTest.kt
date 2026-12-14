@@ -92,6 +92,8 @@ class LibraryOperationsTest {
 
         override fun pageLibrary(query: LibraryQuery) = error("Not used by this test")
         override fun observeLibraryFacets(query: LibraryQuery) = error("Not used by this test")
+        override suspend fun adjacentLibrarySong(query: LibraryQuery, currentSongId: String?, forward: Boolean): Song? =
+            error("Not used by this test")
         override suspend fun songsByUris(uris: List<String>): List<Song> = error("Not used by this test")
         override suspend fun songsByIds(ids: List<String>): List<Song> = error("Not used by this test")
         override suspend fun refreshLibrary(force: Boolean) = error("Not used by this test")

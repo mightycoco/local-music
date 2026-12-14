@@ -536,8 +536,10 @@ private fun CurrentPlaylist(
     listState: androidx.compose.foundation.lazy.LazyListState,
     modifier: Modifier = Modifier
 ) {
-    LaunchedEffect(nowPlayingSongId, songs) {
-        val currentSongIndex = songs.indexOfFirst { it.id == nowPlayingSongId }
+    // Metadata updates (for example favourites) must preserve the user's scroll position.
+    val queueSongIds = remember(songs) { songs.map(Song::id) }
+    LaunchedEffect(nowPlayingSongId, queueSongIds) {
+        val currentSongIndex = queueSongIds.indexOf(nowPlayingSongId)
         if (currentSongIndex >= 0) listState.scrollToItem(currentSongIndex)
     }
 

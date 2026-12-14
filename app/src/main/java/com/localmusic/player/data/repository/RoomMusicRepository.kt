@@ -56,6 +56,9 @@ class RoomMusicRepository(
     override fun observeLibraryFacets(query: LibraryQuery): Flow<List<LibraryFacet>> =
         songDao.observeFacetCounts(query.toFacetSqlQuery())
 
+    override suspend fun adjacentLibrarySong(query: LibraryQuery, currentSongId: String?, forward: Boolean): Song? =
+        withContext(ioDispatcher) { songDao.adjacentLibrarySong(query, currentSongId, forward) }
+
     override suspend fun songsByUris(uris: List<String>): List<Song> =
         withContext(ioDispatcher) {
             uris.distinct().chunked(SQL_BATCH_SIZE).flatMap { songDao.songsByUris(it) }

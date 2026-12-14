@@ -148,6 +148,7 @@ class RoomMusicRepositoryTest {
         var upsertCalls = 0
         override fun pageSongs(query: SupportSQLiteQuery): PagingSource<Int, Song> = error("Unused")
         override fun observeFacetCounts(query: SupportSQLiteQuery): Flow<List<LibraryFacet>> = error("Unused")
+        override suspend fun songForQuery(query: SupportSQLiteQuery): Song? = error("Unused")
         override suspend fun upsertAll(songs: List<SongEntity>) { upsertCalls++; songs.forEach { rows[it.id] = it } }
         override suspend fun allSongs() = rows.values.toList()
         override suspend fun exportBatch(afterId: String, limit: Int) =

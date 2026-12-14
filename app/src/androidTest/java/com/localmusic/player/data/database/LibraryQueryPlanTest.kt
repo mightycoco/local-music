@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.localmusic.player.domain.model.LibraryFilter
 import com.localmusic.player.domain.model.LibraryQuery
+import com.localmusic.player.domain.model.Song
 import com.localmusic.player.domain.model.SortOrder
 import org.junit.After
 import org.junit.Assert.assertFalse
@@ -80,6 +81,33 @@ class LibraryQueryPlanTest {
     fun containsSearchDocumentsItsIntentionalTableScan() {
         val plan = explain(LibraryQuery(searchQuery = "needle").toSqlQuery())
         assertTrue("Contains search unexpectedly stopped scanning songs: $plan", plan.any { "SCAN songs" in it })
+    }
+
+    @Test
+    fun adjacencySeeksIntoOrderingIndexesWithoutSortingTheRemainingCatalog() {
+        val current = Song(
+            id = "25000", title = "Title 5000", artist = "Value 0", album = "Value 0",
+            durationMillis = 145_000, dateAddedEpochSeconds = 1_700_025_000,
+            folderName = "Value 0", uri = "content://songs/25000", playCount = 50,
+            lastPlayedEpochMillis = 1_700_000_025_000
+        )
+        mapOf(
+            SortOrder.Name to "index_songs_title_artist",
+            SortOrder.Artist to "index_songs_artist_title",
+            SortOrder.Album to "index_songs_album_title",
+            SortOrder.Duration to "index_songs_durationMillis_title",
+            SortOrder.DateAdded to "index_songs_dateAddedEpochSeconds",
+            SortOrder.RecentlyPlayed to "index_songs_lastPlayedEpochMillis_dateAddedEpochSeconds",
+            SortOrder.MostPlayed to "index_songs_playCount_dateAddedEpochSeconds"
+        ).forEach { (sortOrder, expectedIndex) ->
+            listOf(true, false).forEach { forward ->
+                val query = LibraryQuery(sortOrder = sortOrder).toAdjacentSongQueries(current, forward).first()
+                val plan = explain(query)
+                assertTrue("$sortOrder forward=$forward did not seek through $expectedIndex: $plan",
+                    plan.any { "SEARCH songs" in it && expectedIndex in it })
+                assertFalse("$sortOrder forward=$forward sorted the entire suffix: $plan", plan.usesFullTempSort())
+            }
+        }
     }
 
     private fun explain(query: SupportSQLiteQuery): List<String> {

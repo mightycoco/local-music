@@ -19,6 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.localmusic.player.MainActivity
 import com.localmusic.player.domain.model.RadioStation
+import com.localmusic.player.domain.model.Song
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -189,6 +190,71 @@ class PlaybackServiceIsolationTest {
         }
     }
 
+    @Test fun librarySelectionThroughAppControllerRetainsQueueAndServicePlaybackIntent() {
+        val first = song("first")
+        val second = song("second")
+        val third = song("third")
+        val fourth = song("fourth")
+        val appController = Media3PlaybackController(context)
+        try {
+            onMain { appController.play(listOf(first, second), first.id) }
+            await("Initial app queue did not play") {
+                logicalPlayer.currentMediaItem?.mediaId == first.id && logicalPlayer.isPlaying
+            }
+            onMain { appController.pause() }
+            await("App pause did not reach the service") { !logicalPlayer.playWhenReady }
+
+            onMain { appController.enqueueAndSelect(second, startPlayback = false) }
+            await("Paused selection did not choose the existing queue item") {
+                logicalPlayer.currentMediaItem?.mediaId == second.id
+            }
+            onMain {
+                assertFalse(logicalPlayer.playWhenReady)
+                assertFalse(logicalPlayer.isPlaying)
+                assertEquals(listOf(first.id, second.id), queueIds())
+                appController.enqueueAndSelect(third, startPlayback = false)
+            }
+            await("Paused selection did not append the new library item") {
+                logicalPlayer.currentMediaItem?.mediaId == third.id
+            }
+            onMain {
+                assertFalse(logicalPlayer.playWhenReady)
+                assertFalse(logicalPlayer.isPlaying)
+                assertEquals(listOf(first.id, second.id, third.id), queueIds())
+                appController.resume()
+            }
+            await("Selected paused item did not resume") { logicalPlayer.isPlaying }
+
+            onMain { appController.enqueueAndSelect(first, startPlayback = false) }
+            await("Selecting an existing item did not preserve playing intent") {
+                logicalPlayer.currentMediaItem?.mediaId == first.id && logicalPlayer.isPlaying
+            }
+            onMain { appController.enqueueAndSelect(fourth, startPlayback = false) }
+            await("Selecting a new item did not preserve playing intent") {
+                logicalPlayer.currentMediaItem?.mediaId == fourth.id && logicalPlayer.isPlaying
+            }
+            onMain {
+                assertEquals(listOf(first.id, second.id, third.id, fourth.id), queueIds())
+                // A suppressed player still intends to play. Selection must not turn it into
+                // an explicit Play that reacquires focus and clears the existing suppression.
+                (logicalPlayer as CrossfadePlayer).setFocusSuppressed(true)
+                appController.enqueueAndSelect(second, startPlayback = false)
+            }
+            await("Suppressed selection did not reach the requested item") {
+                logicalPlayer.currentMediaItem?.mediaId == second.id
+            }
+            onMain {
+                assertTrue(logicalPlayer.playWhenReady)
+                assertFalse(logicalPlayer.isPlaying)
+                assertEquals(Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS,
+                    logicalPlayer.playbackSuppressionReason)
+                assertEquals(listOf(first.id, second.id, third.id, fourth.id), queueIds())
+            }
+        } finally {
+            onMain { appController.close() }
+        }
+    }
+
     private fun startMain() {
         send { service ->
             service.applyMainCommand { player ->
@@ -202,6 +268,15 @@ class PlaybackServiceIsolationTest {
     }
 
     private fun station(id: String) = RadioStation(id, "Preview $id", waveform.toURI().toString(), null)
+
+    private fun song(id: String) = Song(
+        id = id, title = id, artist = "Service test", album = "Generated audio",
+        durationMillis = 30_000, dateAddedEpochSeconds = 0, folderName = "Test",
+        uri = waveform.toURI().toString()
+    )
+
+    private fun queueIds(): List<String> =
+        List(logicalPlayer.mediaItemCount) { logicalPlayer.getMediaItemAt(it).mediaId }
 
     private fun send(supersedesPlayback: Boolean = true, action: (LocalMusicPlaybackService) -> Unit) {
         val id = onMain { PlaybackServiceCommands.pending.submit(commandOwner, supersedesPlayback, action) }

@@ -229,6 +229,167 @@ class HomeViewModelRegressionTest {
         assertNull(repository.pageQueries.last().browseValue)
     }
 
+    @Test fun selectingHomeSongKeepsTheViewAndPreservesTheActiveQueue() = runTest(dispatcher) {
+        val songs = listOf(namedSong("existing"), namedSong("selected"))
+        val playback = FakePlayback().apply {
+            snapshots.value = PlaybackSnapshot(songId = songs[0].id, queueSongIds = listOf(songs[0].id), isPlaying = true)
+        }
+        val fixture = fixture(playback = playback, repository = FakeRepository(songs))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.uiState.collect {} }
+        advanceUntilIdle()
+
+        fixture.model.playSong(songs[1])
+        advanceUntilIdle()
+
+        assertEquals(HomeScreenDestination.Home, fixture.model.uiState.value.selectedScreen)
+        assertEquals(songs[1].id, fixture.model.uiState.value.nowPlayingSong?.id)
+        assertEquals(songs.map(Song::id), fixture.model.uiState.value.playbackQueue.map(Song::id))
+        assertEquals(listOf(songs[1] to true), playback.selections)
+    }
+
+    @Test fun homeTransportUsesTheCurrentQueryBeyondTheLoadedPage() = runTest(dispatcher) {
+        val songs = (1..3).map { namedSong("song-$it") }
+        val repository = FakeRepository(songs)
+        val fixture = fixture(repository = repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.uiState.collect {} }
+        advanceUntilIdle()
+        fixture.model.updateLoadedLibrarySongs(listOf(songs.first()))
+        fixture.model.selectFilter(LibraryFilter.Artists)
+        fixture.model.selectBrowseValue("Selected artist")
+        fixture.model.selectSortOrder(SortOrder.Name)
+        fixture.model.updateSearchQuery("mix")
+        fixture.model.playSong(songs[1])
+        advanceUntilIdle()
+
+        fixture.model.skipToNext()
+        advanceUntilIdle()
+        assertEquals(songs[2].id, fixture.model.uiState.value.nowPlayingSong?.id)
+        fixture.model.skipToPrevious()
+        advanceUntilIdle()
+
+        val query = LibraryQuery(LibraryFilter.Artists, "Selected artist", SortOrder.Name, "mix")
+        assertEquals(listOf(Triple(query, songs[1].id, true), Triple(query, songs[2].id, false)), repository.adjacentRequests)
+        assertEquals(songs[1].id, fixture.model.uiState.value.nowPlayingSong?.id)
+        assertEquals(HomeScreenDestination.Home, fixture.model.uiState.value.selectedScreen)
+        assertEquals(0, fixture.playback.nextSkips + fixture.playback.previousSkips)
+        assertEquals(listOf(true, false, false), fixture.playback.selections.map { it.second })
+    }
+
+    @Test fun rapidHomeNavigationAdvancesInOrderAndStopsAtTheListBoundary() = runTest(dispatcher) {
+        val songs = (1..3).map { namedSong("song-$it") }
+        val repository = FakeRepository(songs)
+        val fixture = fixture(repository = repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.uiState.collect {} }
+        advanceUntilIdle()
+        fixture.model.playSong(songs.first())
+        fixture.model.skipToNext()
+        fixture.model.skipToNext()
+        fixture.model.skipToNext()
+        advanceUntilIdle()
+
+        assertEquals(songs.map(Song::id), fixture.playback.selections.map { it.first.id })
+        assertEquals(songs.map(Song::id), repository.adjacentRequests.map { it.second })
+        assertEquals(songs.last().id, fixture.model.uiState.value.nowPlayingSong?.id)
+    }
+
+    @Test fun nowPlayingTransportUsesTheActiveQueueInsteadOfTheLibraryQuery() = runTest(dispatcher) {
+        val songs = (1..3).map { namedSong("song-$it") }
+        val activeQueue = listOf(songs[2], songs[0], songs[1])
+        val repository = FakeRepository(songs)
+        val playback = FakePlayback().apply {
+            snapshots.value = PlaybackSnapshot(songId = activeQueue.first().id,
+                queueSongIds = activeQueue.map(Song::id), isPlaying = true)
+        }
+        val fixture = fixture(playback = playback, repository = repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.uiState.collect {} }
+        advanceUntilIdle()
+        fixture.model.selectScreen(HomeScreenDestination.NowPlaying)
+        fixture.model.skipToNext()
+        advanceUntilIdle()
+        assertEquals(activeQueue[1].id, fixture.model.uiState.value.nowPlayingSong?.id)
+        fixture.model.skipToPrevious()
+        advanceUntilIdle()
+        assertEquals(activeQueue[0].id, fixture.model.uiState.value.nowPlayingSong?.id)
+        assertEquals(1, playback.nextSkips)
+        assertEquals(1, playback.previousSkips)
+        assertTrue(repository.adjacentRequests.isEmpty())
+    }
+
+    @Test fun homeNavigationPreservesPausedPlayback() = runTest(dispatcher) {
+        val songs = listOf(namedSong("first"), namedSong("next"))
+        val playback = FakePlayback().apply {
+            snapshots.value = PlaybackSnapshot(songId = songs.first().id, queueSongIds = listOf(songs.first().id))
+        }
+        val fixture = fixture(playback = playback, repository = FakeRepository(songs))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.uiState.collect {} }
+        advanceUntilIdle()
+        fixture.model.skipToNext()
+        advanceUntilIdle()
+        assertEquals(listOf(songs[1] to false), playback.selections)
+        assertEquals(songs[1].id, fixture.model.uiState.value.nowPlayingSong?.id)
+        assertFalse(fixture.model.uiState.value.isPlaying)
+    }
+
+    @Test fun viewChangeDiscardsAnOutstandingLibraryNavigation() = runTest(dispatcher) {
+        val songs = listOf(namedSong("first"), namedSong("next"))
+        val repository = FakeRepository(songs).apply { adjacentGate = CompletableDeferred() }
+        val fixture = fixture(repository = repository)
+        advanceUntilIdle()
+        fixture.model.playSong(songs.first())
+        fixture.model.skipToNext()
+        runCurrent()
+        assertEquals(1, repository.adjacentRequests.size)
+        fixture.model.selectScreen(HomeScreenDestination.NowPlaying)
+        // Returning before the lookup finishes must not revive the old view's operation.
+        fixture.model.selectScreen(HomeScreenDestination.Home)
+        repository.adjacentGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(songs.first() to true), fixture.playback.selections)
+    }
+
+    @Test fun queryChangeDiscardsOutstandingAndQueuedLibraryNavigation() = runTest(dispatcher) {
+        val songs = (1..3).map { namedSong("song-$it") }
+        val repository = FakeRepository(songs).apply { adjacentGate = CompletableDeferred() }
+        val fixture = fixture(repository = repository)
+        advanceUntilIdle()
+        fixture.model.playSong(songs.first())
+        fixture.model.skipToNext()
+        fixture.model.skipToNext()
+        runCurrent()
+        fixture.model.selectSortOrder(SortOrder.Artist)
+        repository.adjacentGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, repository.adjacentRequests.size)
+        assertEquals(listOf(songs.first() to true), fixture.playback.selections)
+    }
+
+    @Test fun explicitSelectionWinsOverAnOlderLibraryLookup() = runTest(dispatcher) {
+        val songs = (1..3).map { namedSong("song-$it") }
+        val repository = FakeRepository(songs).apply { adjacentGate = CompletableDeferred() }
+        val fixture = fixture(repository = repository)
+        advanceUntilIdle()
+        fixture.model.playSong(songs.first())
+        fixture.model.skipToNext()
+        runCurrent()
+        fixture.model.playSong(songs.last())
+        repository.adjacentGate!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(songs.first() to true, songs.last() to true), fixture.playback.selections)
+    }
+
+    @Test fun facetOverviewDoesNotNavigateAnInvisibleSongList() = runTest(dispatcher) {
+        val repository = FakeRepository(listOf(song()))
+        val fixture = fixture(repository = repository)
+        advanceUntilIdle()
+        fixture.model.playSong(song())
+        fixture.model.selectFilter(LibraryFilter.Artists)
+        fixture.model.skipToNext()
+        fixture.model.skipToPrevious()
+        advanceUntilIdle()
+        assertTrue(repository.adjacentRequests.isEmpty())
+        assertEquals(0, fixture.playback.nextSkips + fixture.playback.previousSkips)
+    }
+
     private fun fixture(store: FakePlaylistStore = FakePlaylistStore(), playback: FakePlayback = FakePlayback(),
         repository: FakeRepository = FakeRepository(), preferences: PlaybackPreferences? = null): Fixture {
         val preview = FakePreview()
@@ -286,17 +447,31 @@ class HomeViewModelRegressionTest {
         var restorationFailure: Exception? = null
         var closes = 0
         var restorations = 0
+        var nextSkips = 0
+        var previousSkips = 0
+        val selections = mutableListOf<Pair<Song, Boolean>>()
         override fun observePlayback() = snapshots
         override fun play(songs: List<Song>, startSongId: String) = Unit
         override fun restoreQueue(songs: List<Song>, startSongId: String) { restorations++; restorationFailure?.let { throw it } }
         override fun synchronizeQueue(songs: List<Song>, currentSongId: String?) = Unit
         override fun enqueue(song: Song) = Unit
-        override fun enqueueAndPlay(song: Song) = Unit
+        override fun enqueueAndSelect(song: Song, startPlayback: Boolean) {
+            selections += song to startPlayback
+            snapshots.value = snapshots.value.copy(songId = song.id,
+                queueSongIds = (snapshots.value.queueSongIds + song.id).distinct(),
+                isPlaying = startPlayback || snapshots.value.isPlaying)
+        }
         override fun clearQueue() = Unit
         override fun resume() = Unit
         override fun pause() = Unit
-        override fun skipToNext() = Unit
-        override fun skipToPrevious() = Unit
+        override fun skipToNext() { nextSkips++; skip(1) }
+        override fun skipToPrevious() { previousSkips++; skip(-1) }
+        private fun skip(delta: Int) {
+            val current = snapshots.value
+            current.queueSongIds.getOrNull(current.queueSongIds.indexOf(current.songId) + delta)?.let { id ->
+                snapshots.value = current.copy(songId = id)
+            }
+        }
         override fun seekTo(progress: Float) = Unit
         override fun setShuffleEnabled(enabled: Boolean) = Unit
         override fun setRepeatMode(mode: RepeatMode) = Unit
@@ -307,11 +482,21 @@ class HomeViewModelRegressionTest {
     private class FakeRepository(private val catalog: List<Song> = emptyList()) : MusicRepository {
         val pageQueries = mutableListOf<LibraryQuery>()
         val refreshes = mutableListOf<Boolean>()
+        val adjacentRequests = mutableListOf<Triple<LibraryQuery, String?, Boolean>>()
+        var adjacentGate: CompletableDeferred<Unit>? = null
         override fun pageLibrary(query: LibraryQuery): Flow<PagingData<Song>> {
             pageQueries += query
             return flowOf(PagingData.empty<Song>())
         }
         override fun observeLibraryFacets(query: LibraryQuery): Flow<List<LibraryFacet>> = flowOf(emptyList())
+        override suspend fun adjacentLibrarySong(query: LibraryQuery, currentSongId: String?, forward: Boolean): Song? {
+            adjacentRequests += Triple(query, currentSongId, forward)
+            adjacentGate?.await()
+            val index = catalog.indexOfFirst { it.id == currentSongId }
+            return if (index < 0) {
+                if (forward) catalog.firstOrNull() else catalog.lastOrNull()
+            } else catalog.getOrNull(index + if (forward) 1 else -1)
+        }
         override suspend fun songsByUris(uris: List<String>) = uris.map { song().copy(uri = it) }
         override suspend fun songsByIds(ids: List<String>) = ids.map { id -> catalog.firstOrNull { it.id == id } ?: song().copy(id = id) }
         override suspend fun refreshLibrary(force: Boolean) { refreshes += force }
@@ -325,6 +510,7 @@ class HomeViewModelRegressionTest {
     }
 
     companion object {
+        private fun namedSong(id: String) = song().copy(id = id, title = id, uri = "content://music/$id")
         private fun song() = Song("song", title = "Song", artist = "Artist", album = "Album",
             durationMillis = 1000, dateAddedEpochSeconds = 1, folderName = "Music", uri = "content://music/song")
         private fun queue() = M3uPlaylist(M3uPlaylist.QUEUE_NAME, listOf(song().toM3uEntry()))

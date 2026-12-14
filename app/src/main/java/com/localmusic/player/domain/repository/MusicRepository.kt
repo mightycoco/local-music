@@ -13,6 +13,12 @@ interface MusicRepository {
 
     fun observeLibraryFacets(query: LibraryQuery): Flow<List<LibraryFacet>>
 
+    /**
+     * Finds the adjacent item in the entire filtered library, without wrapping at its edges.
+     * If the current song is absent, returns the first item for Next or the last for Previous.
+     */
+    suspend fun adjacentLibrarySong(query: LibraryQuery, currentSongId: String?, forward: Boolean): Song?
+
     suspend fun songsByUris(uris: List<String>): List<Song>
 
     suspend fun songsByIds(ids: List<String>): List<Song>

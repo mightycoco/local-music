@@ -43,6 +43,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** ViewModel for library browsing, filtering, sorting, and search state. */
@@ -132,6 +134,8 @@ class HomeViewModel(
     private val changedPlaylistNames = mutableSetOf<String>()
     private var hasRequestedInitialRefresh = false
     private var queueMutationGeneration = 0L
+    private var libraryNavigationGeneration = 0L
+    private val libraryNavigationMutex = Mutex()
     private var hasObservedActiveQueue = false
     private var pendingPlaybackSongId: String? = null
     private val remoteHandoffCoordinator = RemoteHandoffCoordinator()
@@ -351,21 +355,24 @@ class HomeViewModel(
             )
         }
 
+    private fun libraryQueryFor(
+        selection: LibrarySelection,
+        order: SortOrder,
+        query: String,
+        screen: HomeScreenDestination
+    ): LibraryQuery = LibraryQuery(
+        filter = if (screen == HomeScreenDestination.Favourites) LibraryFilter.Favourites else selection.filter,
+        browseValue = if (screen == HomeScreenDestination.Favourites) null else selection.browseValue,
+        sortOrder = order,
+        searchQuery = query
+    )
+
+    private fun currentLibraryQuery(): LibraryQuery =
+        libraryQueryFor(librarySelection.value, sortOrder.value, searchQuery.value, selectedScreen.value)
+
     private val libraryQuery =
-        combine(librarySelection, sortOrder, searchQuery) { selection, order, query ->
-            LibraryQuery(
-                filter = selection.filter,
-                browseValue = selection.browseValue,
-                sortOrder = order,
-                searchQuery = query
-            )
-        }.combine(selectedScreen) { query, screen ->
-            if (screen == HomeScreenDestination.Favourites) {
-                query.copy(filter = LibraryFilter.Favourites, browseValue = null)
-            } else {
-                query
-            }
-        }.distinctUntilChanged()
+        combine(librarySelection, sortOrder, searchQuery, selectedScreen, ::libraryQueryFor)
+            .distinctUntilChanged()
 
     val libraryPagingData: Flow<PagingData<Song>> =
         libraryQuery.flatMapLatest(musicRepository::pageLibrary).cachedIn(viewModelScope)
@@ -431,16 +438,19 @@ class HomeViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
     fun selectFilter(filter: LibraryFilter) {
+        libraryNavigationGeneration++
         librarySelection.value = LibrarySelection(filter)
     }
 
     fun selectBrowseValue(value: String?) {
+        libraryNavigationGeneration++
         librarySelection.update { selection ->
             selection.copy(browseValue = value.takeIf { selection.filter.supportsFacets() })
         }
     }
 
     fun selectSortOrder(order: SortOrder) {
+        libraryNavigationGeneration++
         sortOrder.value = order
     }
 
@@ -465,6 +475,7 @@ class HomeViewModel(
     }
 
     fun updateSearchQuery(query: String) {
+        libraryNavigationGeneration++
         searchQuery.value = query
     }
 
@@ -477,7 +488,7 @@ class HomeViewModel(
     }
 
     fun openRadioBrowser() {
-        selectedScreen.value = HomeScreenDestination.RadioBrowser
+        selectScreen(HomeScreenDestination.RadioBrowser)
     }
 
     fun searchRadioStations() {
@@ -499,6 +510,7 @@ class HomeViewModel(
     }
 
     fun selectScreen(destination: HomeScreenDestination) {
+        if (selectedScreen.value != destination) libraryNavigationGeneration++
         if (selectedScreen.value == HomeScreenDestination.RadioBrowser && destination != HomeScreenDestination.RadioBrowser) {
             stopRadioPreview()
         }
@@ -580,6 +592,11 @@ class HomeViewModel(
     }
 
     fun playSong(song: Song) {
+        libraryNavigationGeneration++
+        selectLibrarySong(song, startPlayback = true)
+    }
+
+    private fun selectLibrarySong(song: Song, startPlayback: Boolean) {
         val queue =
             importedPlaylists.value.firstOrNull { it.name == M3uPlaylist.QUEUE_NAME }
                 ?: M3uPlaylist(name = M3uPlaylist.QUEUE_NAME, entries = emptyList())
@@ -598,19 +615,13 @@ class HomeViewModel(
             playbackQueueSongIds.value = playbackQueueSongIds.value + song.id
         }
         playbackSongsById.value = playbackSongsById.value + (song.id to song)
-        isPlaying.value = true
+        if (startPlayback) isPlaying.value = true
         playbackProgress.value = 0f
         playbackDurationMillis.value = 0L
-        selectedScreen.value = HomeScreenDestination.NowPlaying
-
-        viewModelScope.launch(operationErrors + computationDispatcher) {
-            operationResult { playbackController.enqueueAndPlay(song) }.onFailure { error ->
-                withContext(Dispatchers.Main) {
-                    pendingPlaybackSongId = null
-                    isPlaying.value = false
-                    refreshError.value = error.message ?: "Playback failed"
-                }
-            }
+        operationResult { playbackController.enqueueAndSelect(song, startPlayback) }.onFailure { error ->
+            pendingPlaybackSongId = null
+            isPlaying.value = false
+            refreshError.value = error.message ?: "Playback failed"
         }
     }
 
@@ -663,6 +674,7 @@ class HomeViewModel(
     }
 
     private fun playSongs(queue: List<Song>, startSong: Song) {
+        libraryNavigationGeneration++
         val replacementQueue = resolveReplacementQueue(queue, startSong)
         queueMutationGeneration++
         refreshError.value = null
@@ -694,6 +706,7 @@ class HomeViewModel(
     }
 
     fun togglePlayback() {
+        libraryNavigationGeneration++
         if (nowPlayingSongId.value == null) return
         val remoteState = remoteStreamState.value
         if (remoteStateMatchesCurrentSong(remoteState)) {
@@ -716,6 +729,8 @@ class HomeViewModel(
     }
 
     fun skipToNext() {
+        if (navigateLibrary(forward = true)) return
+        libraryNavigationGeneration++
         if (remoteStateMatchesCurrentSong(remoteStreamState.value)) return
         runCatching(playbackController::skipToNext).onFailure { error ->
             refreshError.value = error.message ?: "Next track failed"
@@ -723,13 +738,48 @@ class HomeViewModel(
     }
 
     fun skipToPrevious() {
+        if (navigateLibrary(forward = false)) return
+        libraryNavigationGeneration++
         if (remoteStateMatchesCurrentSong(remoteStreamState.value)) return
         runCatching(playbackController::skipToPrevious).onFailure { error ->
             refreshError.value = error.message ?: "Previous track failed"
         }
     }
 
+    /** Browse transport follows the full storage-backed result, not the loaded Paging window. */
+    private fun navigateLibrary(forward: Boolean): Boolean {
+        val screen = selectedScreen.value
+        if (screen != HomeScreenDestination.Home && screen != HomeScreenDestination.Favourites) return false
+        if (remoteStateMatchesCurrentSong(remoteStreamState.value)) return true
+        val query = currentLibraryQuery()
+        // A facet overview shows artists/albums/etc., not a navigable list of songs.
+        if (query.filter.supportsFacets() && query.browseValue == null) return true
+        val generation = libraryNavigationGeneration
+        viewModelScope.launch(operationErrors) {
+            // Rapid Next/Previous presses advance in order, while a changed view or explicit
+            // playback intent invalidates outstanding lookups before they can start audio.
+            libraryNavigationMutex.withLock {
+                if (generation != libraryNavigationGeneration) return@withLock
+                val anchorId = nowPlayingSongId.value
+                val result = operationResult {
+                    withContext(ioDispatcher) {
+                        musicRepository.adjacentLibrarySong(query, anchorId, forward)
+                    }
+                }
+                if (generation != libraryNavigationGeneration || selectedScreen.value != screen ||
+                    currentLibraryQuery() != query || nowPlayingSongId.value != anchorId ||
+                    remoteStateMatchesCurrentSong(remoteStreamState.value)) return@withLock
+                result.onSuccess { song -> song?.let { selectLibrarySong(it, startPlayback = false) } }
+                    .onFailure { error ->
+                        refreshError.value = error.message ?: if (forward) "Next track failed" else "Previous track failed"
+                    }
+            }
+        }
+        return true
+    }
+
     fun updatePlaybackProgress(progress: Float) {
+        libraryNavigationGeneration++
         if (remoteStateMatchesCurrentSong(remoteStreamState.value)) return
         val coercedProgress = progress.coerceIn(0f, 1f)
         operationResult { playbackController.seekTo(coercedProgress) }
@@ -921,6 +971,7 @@ class HomeViewModel(
     }
 
     fun previewRadioStation(station: RadioStation) {
+        libraryNavigationGeneration++
         queueMutationGeneration++
         previewController.play(station)
     }
@@ -1007,6 +1058,7 @@ class HomeViewModel(
     }
 
     fun clearQueue() {
+        libraryNavigationGeneration++
         queueMutationGeneration++
         pendingPlaybackSongId = null
         playbackPreferences?.setLastPlayedSongUri(null)
