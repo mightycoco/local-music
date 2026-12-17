@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0 (minor release)
+
+- refactor: simplify library models and dependency wiring (f3db3c1)
+- feat: add configurable crossfade with preview and Cast isolation (df8f2db)
+- fix: use auto\-mirrored icons in Now Playing (ffb8144)
+- Release 0\.5\.0 (5e27d1f)
+- Merge branch 'main' of https://github\.com/mightycoco/local\-music (97ee4da)
+- fix: make playback navigation respect the current view (3f177f5)
+- feat: redesign app with Material 3 Expressive and adaptive layouts (1b64e00)
+- Release 0\.6\.0 (131104a)
+- Merge branch 'main' of https://github\.com/mightycoco/local\-music (bdf4b11)
+
 ## 0.6.0 (minor release)
 
 - refactor: simplify library models and dependency wiring (f3db3c1)
