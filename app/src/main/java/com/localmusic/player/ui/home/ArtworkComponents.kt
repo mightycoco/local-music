@@ -26,8 +26,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,7 +60,7 @@ internal fun ArtworkThumbnail(
     visualizerLevels: List<Float> = emptyList(),
     isPlaying: Boolean = false,
     preferVisualizer: Boolean = false,
-    placeholderGlyph: String = NO_ARTWORK_THUMB_GLYPH,
+    showFullCover: Boolean = false,
     allowVisualizerToggle: Boolean = false,
     onVisualizerEnabledChange: (Boolean) -> Unit = {}
 ) {
@@ -97,7 +99,9 @@ internal fun ArtworkThumbnail(
     val canShowVisualizer = allowVisualizerToggle && showVisualizer
     val toggleModifier =
         if (allowVisualizerToggle && !isArtworkLoading) {
-            Modifier.clickable { showVisualizer = !showVisualizer }
+            Modifier.clickable(
+                onClickLabel = if (showVisualizer) "Show artwork" else "Show visualizer"
+            ) { showVisualizer = !showVisualizer }
         } else {
             Modifier
         }
@@ -123,7 +127,6 @@ internal fun ArtworkThumbnail(
             NoArtworkVisualizer(
                 levels = visualizerLevels,
                 isPlaying = isPlaying,
-                placeholderGlyph = placeholderGlyph,
                 modifier = Modifier.fillMaxSize()
             )
         } else if (showNetworkArtwork) {
@@ -131,17 +134,27 @@ internal fun ArtworkThumbnail(
                 model = artworkUri,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
+                contentScale = if (showFullCover) ContentScale.Fit else ContentScale.Crop
             )
         } else if (displayedBitmap != null) {
+            val image = displayedBitmap.asImageBitmap()
+            // Reuse the decoded cover to tint the margins when the viewport isn't square.
+            if (showFullCover) {
+                Image(
+                    bitmap = image,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize().alpha(0.24f).blur(48.dp),
+                    contentScale = ContentScale.Crop
+                )
+            }
             Image(
-                bitmap = displayedBitmap.asImageBitmap(),
+                bitmap = image,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
+                contentScale = if (showFullCover) ContentScale.Fit else ContentScale.Crop
             )
         } else {
-            ArtworkPlaceholder(glyph = placeholderGlyph, modifier = Modifier.fillMaxSize())
+            ArtworkPlaceholder(modifier = Modifier.fillMaxSize())
         }
     }
 }
@@ -150,30 +163,36 @@ private fun String?.isNetworkUri(): Boolean =
     this?.let { Uri.parse(it).scheme?.lowercase() in setOf("http", "https") } == true
 
 @Composable
-private fun ArtworkPlaceholder(glyph: String, modifier: Modifier) {
+private fun ArtworkPlaceholder(modifier: Modifier) {
     Box(
         modifier =
             modifier.background(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f),
-                shape = MaterialTheme.shapes.large
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = MaterialTheme.shapes.medium
             ),
         contentAlignment = Alignment.Center
-    ) { Text(text = glyph, style = MaterialTheme.typography.displayMedium) }
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.MusicNote,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxSize(0.5f)
+        )
+    }
 }
 
 @Composable
 private fun NoArtworkVisualizer(
     levels: List<Float>,
     isPlaying: Boolean,
-    placeholderGlyph: String,
     modifier: Modifier
 ) {
     val displayLevels = if (levels.isEmpty()) List(9) { 0f } else levels
     Box(
         modifier =
             modifier.background(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f),
-                shape = MaterialTheme.shapes.large
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = MaterialTheme.shapes.extraLarge
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -213,7 +232,7 @@ private fun NoArtworkVisualizer(
                 )
             }
         } else {
-            ArtworkPlaceholder(glyph = placeholderGlyph, modifier = Modifier.fillMaxSize())
+            ArtworkPlaceholder(modifier = Modifier.fillMaxSize())
         }
     }
 }
@@ -238,49 +257,13 @@ private fun VisualizerBars(heights: List<Dp>, color: Color, modifier: Modifier) 
     }
 }
 
+@Composable
 private fun visualizerColorAt(progress: Float): Color {
-    val palette = listOf(Color(0xFF00B8A9), Color(0xFFFF6B6B), Color(0xFFFFC857), Color(0xFF00B8A9))
+    val scheme = MaterialTheme.colorScheme
+    val palette = listOf(scheme.primary, scheme.tertiary, scheme.secondary, scheme.primary)
     val position = progress.coerceIn(0f, 1f) * (palette.size - 1)
     val index = position.toInt().coerceAtMost(palette.lastIndex - 1)
     return lerp(palette[index], palette[index + 1], position - index)
-}
-
-@Composable
-internal fun ArtworkBackdrop(artworkUri: String?) {
-    if (artworkUri.isNetworkUri()) {
-        AsyncImage(
-            model = artworkUri,
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize().alpha(0.16f),
-            contentScale = ContentScale.Crop
-        )
-        return
-    }
-
-    val context = LocalContext.current
-    var bitmap by remember(artworkUri) { mutableStateOf<android.graphics.Bitmap?>(null) }
-
-    LaunchedEffect(artworkUri) {
-        bitmap =
-            artworkUri?.let { uri ->
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openInputStream(Uri.parse(uri))?.use { input ->
-                            input.decodeSampledBitmap(MAX_BACKDROP_DIMENSION_PX)
-                        }
-                    }.getOrNull()
-                }
-            }
-    }
-
-    bitmap?.let { artwork ->
-        Image(
-            bitmap = artwork.asImageBitmap(),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize().alpha(0.16f),
-            contentScale = ContentScale.Crop
-        )
-    }
 }
 
 private fun java.io.InputStream.decodeSampledBitmap(maxDimension: Int): Bitmap? {
@@ -304,4 +287,3 @@ private fun java.io.InputStream.decodeSampledBitmap(maxDimension: Int): Bitmap? 
 }
 
 private const val MAX_ARTWORK_DIMENSION_PX = 1024
-private const val MAX_BACKDROP_DIMENSION_PX = 512

@@ -138,6 +138,7 @@ internal data class FolderActions(
 @Immutable
 internal data class AppearanceActions(
     val selectTheme: (AppThemeMode) -> Unit,
+    val setDynamicColorEnabled: (Boolean) -> Unit,
     val clearArtworkCache: () -> Unit,
     val setExternalArtworkDownloadEnabled: (Boolean) -> Unit,
     val setVisualizerPreferred: (Boolean) -> Unit

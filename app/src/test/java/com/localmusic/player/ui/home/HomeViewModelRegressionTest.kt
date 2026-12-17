@@ -30,6 +30,22 @@ class HomeViewModelRegressionTest {
     @Before fun mainDispatcher() = Dispatchers.setMain(dispatcher)
     @After fun cleanup() { stores.forEach(ViewModelStore::clear); Dispatchers.resetMain() }
 
+    @Test fun browsingDoesNotChangeTheDefaultsShownInSettings() = runTest(dispatcher) {
+        val model = fixture().model
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.uiState.collect {} }
+        model.setDefaultFilter(LibraryFilter.Albums)
+        model.setDefaultSortOrder(SortOrder.Artist)
+        model.selectFilter(LibraryFilter.AllSongs)
+        model.selectSortOrder(SortOrder.NewestAdded)
+        model.selectScreen(HomeScreenDestination.Settings)
+        advanceUntilIdle()
+        val state = model.uiState.value
+        assertEquals(LibraryFilter.Albums, state.defaultFilter)
+        assertEquals(SortOrder.Artist, state.defaultSortOrder)
+        assertEquals(LibraryFilter.AllSongs, state.selectedFilter)
+        assertEquals(SortOrder.NewestAdded, state.sortOrder)
+    }
+
     @Test fun startupReadFailureIsRecoverableUiState() = runTest(dispatcher) {
         val fixture = fixture(store = FakePlaylistStore().apply { loadFailure = IOException("Storage unavailable") })
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.uiState.collect {} }
@@ -192,6 +208,8 @@ class HomeViewModelRegressionTest {
 
     @Test fun switchingFromArtistDetailsToAllSongsClearsTheFacetQuery() = runTest(dispatcher) {
         val repository = FakeRepository()
+        val artists = listOf(LibraryFacet("Selected artist", 3), LibraryFacet("Other artist", 1))
+        repository.facets.value = artists
         val fixture = fixture(repository = repository)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.libraryPagingData.collect {} }
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { fixture.model.uiState.collect {} }
@@ -200,6 +218,9 @@ class HomeViewModelRegressionTest {
         fixture.model.selectBrowseValue("Selected artist")
         advanceUntilIdle()
         assertEquals("Selected artist", repository.pageQueries.last().browseValue)
+        // The list remains visible beside the detail pane on expanded windows.
+        assertEquals(artists, fixture.model.uiState.value.libraryFacets)
+        assertNull(repository.facetQueries.single().browseValue)
 
         repository.pageQueries.clear()
         fixture.model.selectFilter(LibraryFilter.AllSongs)
@@ -209,6 +230,7 @@ class HomeViewModelRegressionTest {
         assertTrue(repository.pageQueries.all { it.filter == LibraryFilter.AllSongs && it.browseValue == null })
         assertEquals(LibraryFilter.AllSongs, fixture.model.uiState.value.selectedFilter)
         assertNull(fixture.model.uiState.value.selectedBrowseValue)
+        assertTrue(fixture.model.uiState.value.libraryFacets.isEmpty())
     }
 
     @Test fun lateFacetClickCannotRestoreAnArtistSelectionOnAllSongs() = runTest(dispatcher) {
@@ -481,6 +503,8 @@ class HomeViewModelRegressionTest {
 
     private class FakeRepository(private val catalog: List<Song> = emptyList()) : MusicRepository {
         val pageQueries = mutableListOf<LibraryQuery>()
+        val facetQueries = mutableListOf<LibraryQuery>()
+        val facets = MutableStateFlow<List<LibraryFacet>>(emptyList())
         val refreshes = mutableListOf<Boolean>()
         val adjacentRequests = mutableListOf<Triple<LibraryQuery, String?, Boolean>>()
         var adjacentGate: CompletableDeferred<Unit>? = null
@@ -488,7 +512,10 @@ class HomeViewModelRegressionTest {
             pageQueries += query
             return flowOf(PagingData.empty<Song>())
         }
-        override fun observeLibraryFacets(query: LibraryQuery): Flow<List<LibraryFacet>> = flowOf(emptyList())
+        override fun observeLibraryFacets(query: LibraryQuery): Flow<List<LibraryFacet>> {
+            facetQueries += query
+            return facets
+        }
         override suspend fun adjacentLibrarySong(query: LibraryQuery, currentSongId: String?, forward: Boolean): Song? {
             adjacentRequests += Triple(query, currentSongId, forward)
             adjacentGate?.await()

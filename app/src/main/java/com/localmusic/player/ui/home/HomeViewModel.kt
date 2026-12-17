@@ -77,13 +77,18 @@ class HomeViewModel(
 
     private data class LibrarySelection(val filter: LibraryFilter, val browseValue: String? = null)
 
+    private data class LibraryDefaults(val filter: LibraryFilter, val sortOrder: SortOrder)
+
+    private val defaults = MutableStateFlow(
+        LibraryDefaults(
+            libraryPreferences?.defaultFilter() ?: LibraryFilter.AllSongs,
+            libraryPreferences?.defaultSortOrder() ?: SortOrder.NewestAdded
+        )
+    )
     // A filter and its selected facet must change together: All Songs cannot
     // receive a query containing the previous artist/album/folder selection.
-    private val librarySelection = MutableStateFlow(
-        LibrarySelection(libraryPreferences?.defaultFilter() ?: LibraryFilter.AllSongs)
-    )
-    private val sortOrder =
-        MutableStateFlow(libraryPreferences?.defaultSortOrder() ?: SortOrder.NewestAdded)
+    private val librarySelection = MutableStateFlow(LibrarySelection(defaults.value.filter))
+    private val sortOrder = MutableStateFlow(defaults.value.sortOrder)
     private val searchQuery = MutableStateFlow("")
     private val loadedLibrarySongs = MutableStateFlow<List<Song>>(emptyList())
     private val radioSearchQuery = MutableStateFlow("")
@@ -102,7 +107,9 @@ class HomeViewModel(
     private val isShuffleEnabled = MutableStateFlow(false)
     private val repeatMode = MutableStateFlow(RepeatMode.Off)
     private val remoteStreamState = MutableStateFlow(RemoteStreamState())
-    private val themeMode = MutableStateFlow(AppThemeMode.FollowSystem)
+    private val themePreferences = settings.themePreferences
+    private val themeMode = MutableStateFlow(themePreferences?.mode() ?: AppThemeMode.FollowSystem)
+    private val dynamicColorEnabled = MutableStateFlow(themePreferences?.dynamicColorEnabled() ?: false)
     private val importedPlaylists = MutableStateFlow<List<M3uPlaylist>>(emptyList())
     private val playlistSongs = MutableStateFlow<List<Song>>(emptyList())
     private val sourceFolderUris = MutableStateFlow(folderSourceUris())
@@ -223,8 +230,11 @@ class HomeViewModel(
     }
 
     private val selectionState =
-        combine(librarySelection, sortOrder, searchQuery, selectedScreen) { selection, order, query, screen ->
+        combine(librarySelection, sortOrder, searchQuery, selectedScreen, defaults) {
+                selection, order, query, screen, saved ->
             HomeUiState(
+                defaultFilter = saved.filter,
+                defaultSortOrder = saved.sortOrder,
                 selectedFilter = selection.filter,
                 selectedBrowseValue = selection.browseValue,
                 sortOrder = order,
@@ -237,11 +247,10 @@ class HomeViewModel(
             }
 
     private val appearanceState =
-        combine(themeMode, isExternalArtworkDownloadEnabled, isVisualizerPreferred) { mode,
-                                                                                      externalArtworkEnabled,
-                                                                                      visualizerPreferred ->
-            AppearanceState(mode, externalArtworkEnabled, visualizerPreferred)
-        }
+        combine(
+            themeMode, dynamicColorEnabled, isExternalArtworkDownloadEnabled, isVisualizerPreferred,
+            ::AppearanceState
+        )
 
     private val carModeState =
         combine(
@@ -276,6 +285,7 @@ class HomeViewModel(
                 connectedCarAudioDevices = carMode.connectedDevices,
                 markedCarDeviceIds = carMode.markedDeviceIds,
                 themeMode = appearance.themeMode,
+                dynamicColorEnabled = appearance.dynamicColorEnabled,
                 isExternalArtworkDownloadEnabled =
                     appearance.isExternalArtworkDownloadEnabled,
                 isVisualizerPreferred = appearance.isVisualizerPreferred,
@@ -339,6 +349,7 @@ class HomeViewModel(
                 connectedCarAudioDevices = status.connectedCarAudioDevices,
                 markedCarDeviceIds = status.markedCarDeviceIds,
                 themeMode = status.themeMode,
+                dynamicColorEnabled = status.dynamicColorEnabled,
                 isExternalArtworkDownloadEnabled = status.isExternalArtworkDownloadEnabled,
                 isVisualizerPreferred = status.isVisualizerPreferred,
                 isCrossfadeEnabled = status.isCrossfadeEnabled,
@@ -378,8 +389,10 @@ class HomeViewModel(
         libraryQuery.flatMapLatest(musicRepository::pageLibrary).cachedIn(viewModelScope)
 
     private val libraryFacets: Flow<List<LibraryFacet>> =
-        libraryQuery.flatMapLatest { query ->
-            if (query.filter.supportsFacets() && query.browseValue == null) {
+        // Wide layouts keep the facet list alongside the selected songs. Selecting a row
+        // should only replace the detail query, without restarting the facet observer.
+        libraryQuery.map { it.copy(browseValue = null) }.distinctUntilChanged().flatMapLatest { query ->
+            if (query.filter.supportsFacets()) {
                 musicRepository.observeLibraryFacets(query)
             } else {
                 flowOf(emptyList())
@@ -435,7 +448,10 @@ class HomeViewModel(
     }.catch { error ->
         reportOperationError(error)
         emit(HomeUiState(refreshError = error.message ?: "Could not load the library"))
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
+    }.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5_000),
+        HomeUiState(themeMode = themeMode.value, dynamicColorEnabled = dynamicColorEnabled.value)
+    )
 
     fun selectFilter(filter: LibraryFilter) {
         libraryNavigationGeneration++
@@ -456,11 +472,13 @@ class HomeViewModel(
 
     fun setDefaultFilter(filter: LibraryFilter) {
         libraryPreferences?.setDefaultFilter(filter)
+        defaults.update { it.copy(filter = filter) }
         selectFilter(filter)
     }
 
     fun setDefaultSortOrder(order: SortOrder) {
         libraryPreferences?.setDefaultSortOrder(order)
+        defaults.update { it.copy(sortOrder = order) }
         selectSortOrder(order)
     }
 
@@ -820,7 +838,13 @@ class HomeViewModel(
     }
 
     fun selectThemeMode(mode: AppThemeMode) {
+        themePreferences?.setMode(mode)
         themeMode.value = mode
+    }
+
+    fun setDynamicColorEnabled(enabled: Boolean) {
+        themePreferences?.setDynamicColorEnabled(enabled)
+        dynamicColorEnabled.value = enabled
     }
 
     fun setExternalArtworkDownloadEnabled(enabled: Boolean) {

@@ -28,6 +28,7 @@ import com.localmusic.player.playback.PlaybackPreferences
 import com.localmusic.player.playlist.RoomPlaylistStore
 import com.localmusic.player.playlist.SharedPreferencesPlaylistStore
 import com.localmusic.player.settings.LibraryPreferences
+import com.localmusic.player.settings.ThemePreferences
 import com.localmusic.player.ui.home.LibraryDependencies
 import com.localmusic.player.ui.home.RadioDependencies
 import com.localmusic.player.ui.home.PlaybackDependencies
@@ -138,6 +139,9 @@ internal object AppGraph {
                 )
             ),
             settings = SettingsDependencies(
+                themePreferences = ThemePreferences(
+                    applicationContext.getSharedPreferences("local-music-theme", Context.MODE_PRIVATE)
+                ),
                 libraryPreferences = LibraryPreferences(
                     applicationContext.getSharedPreferences("local-music-library", Context.MODE_PRIVATE)
                 ),

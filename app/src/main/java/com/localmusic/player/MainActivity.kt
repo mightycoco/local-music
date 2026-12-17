@@ -3,13 +3,14 @@ package com.localmusic.player
 import android.os.Bundle
 import android.os.StrictMode
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.core.view.WindowInsetsCompat
+import androidx.compose.ui.graphics.luminance
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -30,33 +31,24 @@ class MainActivity : FragmentActivity() {
                 .detectActivityLeaks().detectLeakedClosableObjects().penaltyLog().build())
         }
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
 
         val factory = AppGraph.homeFactory(applicationContext)
 
         setContent {
             val viewModel: HomeViewModel = viewModel(factory = factory)
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-            val isMiniPlayerVisible =
-                uiState.nowPlayingSong != null &&
-                        uiState.selectedScreen !=
-                        com.localmusic.player.ui.home.HomeScreenDestination.NowPlaying
-            DisposableEffect(isMiniPlayerVisible) {
-                val insetsController = WindowInsetsControllerCompat(window, window.decorView)
-                if (isMiniPlayerVisible) {
-                    insetsController.hide(WindowInsetsCompat.Type.statusBars())
-                } else {
-                    insetsController.show(WindowInsetsCompat.Type.statusBars())
-                }
-                onDispose {
-                    if (isMiniPlayerVisible) {
-                        insetsController.show(WindowInsetsCompat.Type.statusBars())
+            LocalMusicTheme(uiState.themeMode, uiState.dynamicColorEnabled) {
+                val lightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+                SideEffect {
+                    WindowInsetsControllerCompat(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = lightSurface
+                        isAppearanceLightNavigationBars = lightSurface
                     }
                 }
-            }
-            LocalMusicTheme(themeMode = uiState.themeMode) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
+                    color = MaterialTheme.colorScheme.surface
                 ) { HomeRoute(viewModel = viewModel, uiState = uiState) }
             }
         }

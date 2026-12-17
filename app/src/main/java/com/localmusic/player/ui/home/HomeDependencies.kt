@@ -15,6 +15,7 @@ import com.localmusic.player.domain.usecase.SaveRadioStationUseCase
 import com.localmusic.player.playback.PlaybackPreferences
 import com.localmusic.player.playlist.PlaylistStore
 import com.localmusic.player.settings.LibraryPreferences
+import com.localmusic.player.settings.ThemePreferences
 
 /** Explicit feature dependencies supplied by the Android composition root. */
 data class LibraryDependencies(
@@ -45,5 +46,6 @@ data class ArtworkDependencies(
 
 data class SettingsDependencies(
     val libraryPreferences: LibraryPreferences? = null,
-    val carModePreferences: CarModePreferences? = null
+    val carModePreferences: CarModePreferences? = null,
+    val themePreferences: ThemePreferences? = null
 )

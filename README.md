@@ -25,10 +25,10 @@ This repository currently contains a buildable local-playback foundation and sel
 - Persistent M3U playlist import/export, basic creation/deletion, and Queue persistence with Media3 enqueue support.
 - Embedded album-art extraction, disk cache pruning, and song-list thumbnails.
 - Bluetooth car-audio detection, runtime Bluetooth permission handling, settings import/export, and license foundations.
-- Bottom navigation with Home, Now Playing, Playlists, Favourites, and Settings destinations.
+- A bottom bar on phones and a navigation rail on wider windows for Home, Now Playing, Playlists, Favourites, and Settings. The mini player sits below the current page.
 - Now Playing play, pause, previous, next, seek, playlist, and Queue controls wired through the Media3 playback boundary.
 - Google Cast device discovery from Now Playing for eligible HTTP(S) radio streams.
-- Follow System, Dark, and Light theme modes.
+- Saved System, Light, and Dark themes, with optional wallpaper colors on Android 12 and later.
 - Unit, repository, playlist persistence, artwork-cache, and settings serialization tests.
 
 ## Build From VS Code
@@ -142,14 +142,16 @@ When updating verification metadata, validate without signing credentials using 
 
 ## Development Notes
 
+Settings groups appearance, playback, library, and driving preferences. On wider windows, choose a category on the left. Open **Music folders** to manage additional sources or **Bluetooth devices** to set up automatic car mode.
+
 Settings → Playback provides **Crossfade between songs** and a **0–30 second** duration slider. Crossfade starts disabled, remembers a default duration of 5 seconds, and applies only to automatic transitions between eligible local songs. Manual selection, seeking, radio streams, previews, and casting do not crossfade. A duration of 0 keeps ordinary sequential playback.
 
 Radio preview uses a separate service-owned player after both main engines have stopped. Preview stops when leaving Radio Browser or backgrounding the app and is unavailable while Cast ownership is active or unresolved. Main playback resumes only on an explicit playback action. See [Architecture](ARCHITECTURE.md#crossfade-playback) for playback ownership and [TODO](TODO.md) for outstanding device verification.
 
-- Settings → About includes **What's new**, which displays the installed app's bundled changelog with GitHub-flavoured Markdown, and a distribution-specific update action. GitHub builds offer **Check for updates**, which checks published stable GitHub Releases. Play builds open Google Play and never request permission to install unknown apps. A newer release with the expected APK changes the action to **Install vX.Y.Z**. Android's per-app installation permission screen is opened when needed, followed by the standard package installer for confirmation. Updates must use the same application identity and compatible signing key; GitHub release APKs cannot replace differently signed debug or store builds.
+- Settings → About Local Music includes **What's new**, which displays the installed app's bundled changelog with GitHub-flavoured Markdown, and a distribution-specific update action. GitHub builds offer **Check for updates**, which checks published stable GitHub Releases. Play builds open Google Play and never request permission to install unknown apps. A newer release with the expected APK changes the action to **Install vX.Y.Z**. Android's per-app installation permission screen is opened when needed, followed by the standard package installer for confirmation. Updates must use the same application identity and compatible signing key; GitHub release APKs cannot replace differently signed debug or store builds.
 - Local files remain the primary library. Online radio streams may be played locally and handed to compatible Google Cast devices; local files are not exposed or served over the LAN.
 - Google Play services Cast framework is a narrow exception to the project's open-source dependency preference because Citation Oasis discovery and control require the official sender SDK.
-- Missing artwork may optionally use MusicBrainz and Cover Art Archive only after embedded, `folder.jpg`, `cover.jpg`, and cached artwork are unavailable. The setting is enabled by default and can be disabled in Settings. Artist and album metadata is sent to those services for lookup; successful images are stored in the app cache and no audio or library data is uploaded or streamed.
+- Missing artwork may optionally use MusicBrainz and Cover Art Archive only after embedded, `folder.jpg`, `cover.jpg`, and cached artwork are unavailable. To opt in, turn on **Download missing artwork** under Settings → Appearance. Artist and album metadata is sent to those services for lookup; successful images are stored in the app cache and no audio or library data is uploaded or streamed.
 - MediaStore and Storage Access Framework scanning should be implemented behind `MusicRepository`.
 - UI classes must not access MediaStore directly.
 - Keep feature increments small, documented, tested where practical, and buildable.

@@ -1,33 +1,56 @@
 package com.localmusic.player.ui.home
 
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.DirectionsCar
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -35,280 +58,265 @@ import com.localmusic.player.BuildConfig
 import com.localmusic.player.domain.model.LibraryFilter
 import com.localmusic.player.domain.model.SortOrder
 import com.localmusic.player.playback.CrossfadeSettings
-import com.localmusic.player.settings.OpenSourceLicenseNotice
-import com.localmusic.player.settings.OpenSourceLicenses
 import com.localmusic.player.ui.theme.AppThemeMode
+import com.localmusic.player.ui.theme.Spacing
 import kotlin.math.roundToInt
 
+private enum class SettingsPage(val title: String, val icon: ImageVector, val parent: SettingsPage? = null) {
+    Appearance("Appearance", Icons.Outlined.Palette),
+    Playback("Playback", Icons.Outlined.PlayCircle),
+    Library("Library", Icons.Outlined.LibraryMusic),
+    Driving("Driving", Icons.Outlined.DirectionsCar),
+    About("About Local Music", Icons.Outlined.Info),
+    Folders("Music folders", Icons.Outlined.Folder, Library),
+    Devices("Bluetooth devices", Icons.Outlined.Bluetooth, Driving)
+}
+
 @Composable
-internal fun SettingsContent(
-    uiState: HomeUiState,
-    actions: SettingsFeatureActions
-) {
-    var selectedLicenseNotice by remember { mutableStateOf<OpenSourceLicenseNotice?>(null) }
-    var showLicenseList by remember { mutableStateOf(false) }
-    Column(
-        modifier = Modifier.padding(top = 24.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(text = "Settings", style = MaterialTheme.typography.headlineSmall)
-        Text(text = "Theme", style = MaterialTheme.typography.bodyLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AppThemeMode.entries.forEach { mode ->
-                AssistChip(
-                    onClick = { actions.appearance.selectTheme(mode) },
-                    label = { Text(mode.label) },
-                    enabled = mode != uiState.themeMode
-                )
-            }
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Download missing artwork", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    text =
-                        "After embedded, folder, cover, and cached art fail, use MusicBrainz and Cover Art Archive. Artist and album metadata is sent to these services; artwork is cached locally.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Switch(
-                checked = uiState.isExternalArtworkDownloadEnabled,
-                onCheckedChange = actions.appearance.setExternalArtworkDownloadEnabled
-            )
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Prefer visualizer", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    text =
-                        "Show the visualizer on Now Playing even when cover artwork is available.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Switch(
-                checked = uiState.isVisualizerPreferred,
-                onCheckedChange = actions.appearance.setVisualizerPreferred
-            )
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(text = "Playback", style = MaterialTheme.typography.bodyLarge)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(
-                text = "Crossfade between songs",
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyLarge
-            )
-            Switch(
-                checked = uiState.isCrossfadeEnabled,
-                onCheckedChange = actions.preferences.setCrossfadeEnabled,
-                modifier = Modifier.semantics { contentDescription = "Crossfade between songs" }
-            )
-        }
-        val crossfadeSeconds = uiState.crossfadeDurationSeconds.coerceIn(0, CrossfadeSettings.MAX_DURATION_SECONDS)
-        val crossfadeValue = if (crossfadeSeconds == 1) "1 second" else "$crossfadeSeconds seconds"
-        Text(text = "Crossfade duration: $crossfadeValue", style = MaterialTheme.typography.bodyMedium)
-        Slider(
-            value = crossfadeSeconds.toFloat(),
-            onValueChange = { actions.preferences.setCrossfadeDurationSeconds(it.roundToInt().coerceIn(0, CrossfadeSettings.MAX_DURATION_SECONDS)) },
-            valueRange = 0f..CrossfadeSettings.MAX_DURATION_SECONDS.toFloat(),
-            steps = CrossfadeSettings.MAX_DURATION_SECONDS - 1,
-            enabled = uiState.isCrossfadeEnabled,
-            modifier = Modifier.fillMaxWidth().semantics {
-                contentDescription = "Crossfade duration"
-                stateDescription = crossfadeValue
-            }
-        )
-        Text(
-            text = "Blend local songs during automatic playback. Does not apply to radio, previews, or casting. 0 seconds means no overlap.",
-            style = MaterialTheme.typography.bodySmall
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(text = "Library defaults", style = MaterialTheme.typography.bodyLarge)
-        LibraryDefaultMenu(
-            label = "Filter",
-            selectedLabel = uiState.selectedFilter.label,
-            options = LibraryFilter.entries,
-            optionLabel = LibraryFilter::label,
-            onSelected = actions.preferences.setDefaultFilter
-        )
-        LibraryDefaultMenu(
-            label = "Sort order",
-            selectedLabel = uiState.sortOrder.label,
-            options = SortOrder.entries,
-            optionLabel = SortOrder::label,
-            onSelected = actions.preferences.setDefaultSortOrder
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(text = "Car Mode", style = MaterialTheme.typography.bodyLarge)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Enable Car Mode", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    text =
-                        "Use simplified playback controls when driving. Bluetooth car detection can also enable this mode.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Switch(
-                checked = uiState.isCarModeManuallyEnabled,
-                onCheckedChange = actions.preferences.setCarModeManuallyEnabled
-            )
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = "Keep display on", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    text =
-                        "Prevent sleep while charging or connected to detected car audio.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Switch(
-                checked = uiState.isKeepDisplayOnEnabled,
-                onCheckedChange = actions.preferences.setKeepDisplayOnEnabled
-            )
-        }
-        if (uiState.connectedCarAudioDevices.isEmpty()) {
-            Text(
-                text = "Connect an A2DP device to mark it as car audio.",
-                style = MaterialTheme.typography.bodySmall
-            )
-        } else {
-            uiState.connectedCarAudioDevices.forEach { device ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(text = device.name, style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            text =
-                                if (device.isLikelyCarDevice) "Detected as car audio"
-                                else "Mark this device to enable Car Mode when connected",
-                            style = MaterialTheme.typography.bodySmall
-                        )
+internal fun SettingsContent(uiState: HomeUiState, actions: SettingsFeatureActions) {
+    var selected by rememberSaveable { mutableStateOf(SettingsPage.Appearance) }
+    val pages = rememberSaveableStateHolder()
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        // Measure the available area after the navigation rail and page margins.
+        val expanded = maxWidth >= 720.dp
+        val detail = selected.takeIf { expanded || it.parent != null || it == SettingsPage.About }
+        val showBack = detail != null && (!expanded || detail.parent != null)
+        val goBack = { selected = selected.parent ?: SettingsPage.Appearance }
+        BackHandler(enabled = showBack, onBack = goBack)
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(
+                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 64.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!expanded && showBack) {
+                    IconButton(onClick = goBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
                     }
-                    Switch(
-                        checked = device.id in uiState.markedCarDeviceIds,
-                        onCheckedChange = { marked ->
-                            actions.preferences.setCarDeviceMarked(device.id, marked)
-                        }
+                }
+                Text(
+                    if (!expanded && showBack) detail.title else HomeScreenDestination.Settings.label,
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge
+                )
+            }
+            Row(
+                modifier = Modifier.widthIn(max = if (expanded) 1040.dp else 640.dp).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.section)
+            ) {
+                if (expanded) {
+                    SettingsCategories(
+                        selected = selected.parent ?: selected,
+                        onSelect = { selected = it },
+                        modifier = Modifier.width((this@BoxWithConstraints.maxWidth * .36f).coerceAtMost(360.dp))
                     )
+                }
+                pages.SaveableStateProvider(detail?.name ?: "overview") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                            .padding(top = Spacing.related, bottom = Spacing.section),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.section)
+                    ) {
+                        if (expanded && showBack) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = goBack) {
+                                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                                }
+                                Text(
+                                    detail.title,
+                                    modifier = Modifier.semantics { heading() },
+                                    style = MaterialTheme.typography.titleLarge
+                                )
+                            }
+                        }
+                        if (detail == null || detail == SettingsPage.Appearance) {
+                            AppearanceSettings(uiState, actions.appearance)
+                        }
+                        if (detail == null || detail == SettingsPage.Playback) {
+                            PlaybackSettings(uiState, actions.preferences)
+                        }
+                        if (detail == null || detail == SettingsPage.Library) {
+                            LibrarySettings(uiState, actions) { selected = SettingsPage.Folders }
+                        }
+                        if (detail == null || detail == SettingsPage.Driving) {
+                            DrivingSettings(uiState, actions.preferences) { selected = SettingsPage.Devices }
+                        }
+                        when (detail) {
+                            null -> SettingsGroup {
+                                SettingsActionRow(
+                                    title = SettingsPage.About.title,
+                                    onClick = { selected = SettingsPage.About },
+                                    summary = "Version ${BuildConfig.VERSION_NAME}",
+                                    icon = SettingsPage.About.icon
+                                )
+                            }
+                            SettingsPage.About -> AboutUpdateSection()
+                            SettingsPage.Folders -> MusicFolders(uiState.folderSourceUris, actions.folders)
+                            SettingsPage.Devices -> CarAudioDevices(uiState, actions.preferences)
+                            else -> Unit
+                        }
+                    }
                 }
             }
         }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(text = "Artwork cache", style = MaterialTheme.typography.bodyLarge)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(
-                text = formatCacheSize(uiState.artworkCacheSizeBytes),
-                style = MaterialTheme.typography.bodySmall
-            )
-            OutlinedButton(
-                onClick = actions.appearance.clearArtworkCache,
-                enabled = uiState.artworkCacheSizeBytes > 0L
+    }
+}
+
+@Composable
+private fun SettingsCategories(selected: SettingsPage, onSelect: (SettingsPage) -> Unit, modifier: Modifier) {
+    Column(modifier.verticalScroll(rememberScrollState()).padding(vertical = Spacing.related).selectableGroup()) {
+        SettingsGroup {
+            SettingsPage.entries.filter { it.parent == null }.forEach { page ->
+                val active = selected == page
+                val colors = MaterialTheme.colorScheme
+                ListItem(
+                    modifier = Modifier.settingsRowSurface().selectable(
+                        selected = active, role = Role.Tab, onClick = { onSelect(page) }
+                    ),
+                    headlineContent = { Text(page.title) },
+                    leadingContent = { Icon(page.icon, contentDescription = null) },
+                    trailingContent = if (active) {
+                        { Icon(Icons.Outlined.Check, contentDescription = null) }
+                    } else null,
+                    colors = if (active) ListItemDefaults.colors(
+                        containerColor = colors.secondaryContainer,
+                        headlineColor = colors.onSecondaryContainer,
+                        leadingIconColor = colors.onSecondaryContainer,
+                        trailingIconColor = colors.onSecondaryContainer
+                    ) else ListItemDefaults.colors(containerColor = colors.surfaceContainer)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSettings(uiState: HomeUiState, actions: AppearanceActions) {
+    var explainArtwork by rememberSaveable { mutableStateOf(false) }
+    SettingsGroup(SettingsPage.Appearance.title) {
+        ThemeSelector(uiState.themeMode, actions.selectTheme)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            SettingsSwitchRow("Use wallpaper colors", uiState.dynamicColorEnabled, actions.setDynamicColorEnabled)
+        }
+        SettingsSwitchRow(
+            title = "Download missing artwork",
+            checked = uiState.isExternalArtworkDownloadEnabled,
+            onCheckedChange = { enable ->
+                if (enable) explainArtwork = true else actions.setExternalArtworkDownloadEnabled(false)
+            },
+            summary = "Sends artist and album names to MusicBrainz and Cover Art Archive."
+        )
+        SettingsSwitchRow(
+            title = "Prefer visualizer",
+            checked = uiState.isVisualizerPreferred,
+            onCheckedChange = actions.setVisualizerPreferred,
+            summary = "Replace cover art on Now Playing."
+        )
+    }
+    if (explainArtwork) {
+        SettingsConfirmation(
+            title = "Download missing artwork?",
+            message = "If no local artwork is available, Local Music sends artist and album names to " +
+                "MusicBrainz and Cover Art Archive. Downloaded artwork is cached on this device.",
+            action = "Enable",
+            onDismiss = { explainArtwork = false },
+            onConfirm = { actions.setExternalArtworkDownloadEnabled(true) }
+        )
+    }
+}
+
+@Composable
+private fun ThemeSelector(mode: AppThemeMode, onSelect: (AppThemeMode) -> Unit) {
+    val options = listOf(AppThemeMode.FollowSystem, AppThemeMode.Light, AppThemeMode.Dark)
+    BoxWithConstraints {
+        if (maxWidth < 316.dp * LocalDensity.current.fontScale) {
+            SettingsChoiceRow("Theme", mode, options, AppThemeMode::label, onSelect)
+        } else {
+            Column(Modifier.settingsRowSurface().padding(horizontal = Spacing.page, vertical = Spacing.related)) {
+                Text("Theme", style = MaterialTheme.typography.bodyLarge)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    options.forEachIndexed { index, option ->
+                        SegmentedButton(
+                            selected = mode == option,
+                            onClick = { onSelect(option) },
+                            shape = SegmentedButtonDefaults.itemShape(index, options.size)
+                        ) { Text(option.label) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaybackSettings(uiState: HomeUiState, actions: PreferenceActions) {
+    SettingsGroup(SettingsPage.Playback.title) {
+        SettingsSwitchRow(
+            title = "Crossfade between songs",
+            checked = uiState.isCrossfadeEnabled,
+            onCheckedChange = actions.setCrossfadeEnabled,
+            summary = "Blend local songs during automatic playback."
+        )
+        AnimatedVisibility(visible = uiState.isCrossfadeEnabled) {
+            val seconds = uiState.crossfadeDurationSeconds.coerceIn(0, CrossfadeSettings.MAX_DURATION_SECONDS)
+            val value = if (seconds == 1) "1 second" else "$seconds seconds"
+            Column(Modifier.settingsRowSurface().padding(Spacing.page)) {
+                Text("Duration · $value", style = MaterialTheme.typography.bodyLarge)
+                Slider(
+                    value = seconds.toFloat(),
+                    onValueChange = { actions.setCrossfadeDurationSeconds(it.roundToInt()) },
+                    valueRange = 0f..CrossfadeSettings.MAX_DURATION_SECONDS.toFloat(),
+                    steps = CrossfadeSettings.MAX_DURATION_SECONDS - 1,
+                    modifier = Modifier.fillMaxWidth().semantics {
+                        contentDescription = "Crossfade duration"
+                        stateDescription = value
+                    }
+                )
+                Text(
+                    if (seconds == 0) "No overlap at 0 seconds." else "Excludes radio, previews and casting.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibrarySettings(uiState: HomeUiState, actions: SettingsFeatureActions, openFolders: () -> Unit) {
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
+    SettingsGroup(SettingsPage.Library.title) {
+        SettingsChoiceRow(
+            "Default filter", uiState.defaultFilter, LibraryFilter.entries, LibraryFilter::label,
+            actions.preferences.setDefaultFilter
+        )
+        SettingsChoiceRow(
+            "Default sort order", uiState.defaultSortOrder, SortOrder.entries, SortOrder::label,
+            actions.preferences.setDefaultSortOrder
+        )
+        SettingsActionRow(
+            title = SettingsPage.Folders.title,
+            onClick = openFolders,
+            summary = when (val count = uiState.folderSourceUris.size) {
+                0 -> "No additional folders"
+                1 -> "1 additional folder"
+                else -> "$count additional folders"
+            }
+        )
+        SettingsRow("Artwork cache", summary = formatCacheSize(uiState.artworkCacheSizeBytes)) {
+            TextButton(
+                enabled = uiState.artworkCacheSizeBytes > 0L,
+                onClick = { confirmClear = true }
             ) { Text("Clear") }
         }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(text = "Local folders", style = MaterialTheme.typography.bodyLarge)
-        OutlinedButton(onClick = actions.folders.add) { Text("Add Folder") }
-        if (uiState.folderSourceUris.isEmpty()) {
-            Text(
-                text = "No additional folders selected.",
-                style = MaterialTheme.typography.bodySmall
-            )
-        } else {
-            uiState.folderSourceUris.forEach { folderUri ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = folderUri,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 2
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    OutlinedButton(onClick = { actions.folders.remove(folderUri) }) {
-                        Text("Remove")
-                    }
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(text = "About", style = MaterialTheme.typography.bodyLarge)
-        Text(
-            text = "Local Music ${BuildConfig.VERSION_NAME}",
-            style = MaterialTheme.typography.bodySmall
+    }
+    if (confirmClear) {
+        SettingsConfirmation(
+            title = "Clear artwork cache?",
+            message = "This removes cached images. Your music and original artwork stay on this device.",
+            action = "Clear",
+            onDismiss = { confirmClear = false },
+            onConfirm = actions.appearance.clearArtworkCache
         )
-        AboutUpdateSection()
-        OutlinedButton(onClick = { showLicenseList = true }) {
-            Text("Open source licenses")
-        }
-    }
-
-    if (showLicenseList) {
-        AlertDialog(
-            onDismissRequest = { showLicenseList = false },
-            title = { Text("Open source licenses") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OpenSourceLicenses.notices.forEach { notice ->
-                        TextButton(onClick = { showLicenseList = false; selectedLicenseNotice = notice }) {
-                            Text(notice.name)
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showLicenseList = false }) { Text("Close") } }
-        )
-    }
-    selectedLicenseNotice?.let { notice ->
-        LicenseNoticeDialog(notice = notice, onDismiss = { selectedLicenseNotice = null })
-    }
-}
-
-@Composable
-private fun LicenseNoticeDialog(notice: OpenSourceLicenseNotice, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(notice.name) },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text(notice.copyright, style = MaterialTheme.typography.bodySmall)
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(notice.licenseName, style = MaterialTheme.typography.bodyMedium)
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(notice.licenseText, style = MaterialTheme.typography.bodySmall)
-            }
-        },
-        confirmButton = { OutlinedButton(onClick = onDismiss) { Text("Close") } }
-    )
-}
-
-@Composable
-private fun <T> LibraryDefaultMenu(
-    label: String,
-    selectedLabel: String,
-    options: List<T>,
-    optionLabel: (T) -> String,
-    onSelected: (T) -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { expanded = true }) { Text("$label: $selectedLabel") }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(optionLabel(option)) },
-                    onClick = {
-                        expanded = false
-                        onSelected(option)
-                    }
-                )
-            }
-        }
     }
 }
 
@@ -318,3 +326,26 @@ private fun formatCacheSize(sizeBytes: Long): String =
         sizeBytes < 1024L * 1024L -> "${sizeBytes / 1024L} KB"
         else -> "${sizeBytes / (1024L * 1024L)} MB"
     }
+
+@Composable
+private fun DrivingSettings(uiState: HomeUiState, actions: PreferenceActions, openDevices: () -> Unit) {
+    SettingsGroup(SettingsPage.Driving.title) {
+        SettingsSwitchRow(
+            title = "Car mode",
+            checked = uiState.isCarModeManuallyEnabled,
+            onCheckedChange = actions.setCarModeManuallyEnabled,
+            summary = "Use larger playback controls."
+        )
+        SettingsSwitchRow(
+            title = "Keep display on",
+            checked = uiState.isKeepDisplayOnEnabled,
+            onCheckedChange = actions.setKeepDisplayOnEnabled,
+            summary = "While charging or connected to car audio."
+        )
+        SettingsActionRow(
+            title = SettingsPage.Devices.title,
+            onClick = openDevices,
+            summary = if (uiState.isCarAudioConnected) "Car audio connected" else "Set up automatic car mode"
+        )
+    }
+}

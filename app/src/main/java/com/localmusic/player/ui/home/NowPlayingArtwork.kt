@@ -8,25 +8,16 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -38,23 +29,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
-import androidx.mediarouter.app.MediaRouteButton
-import com.localmusic.player.cast.configureCastButton
 import com.localmusic.player.domain.model.Song
-import com.localmusic.player.domain.model.SongSource
+import com.localmusic.player.ui.theme.Spacing
 import com.localmusic.player.ui.theme.UiAnimationTimings
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -88,11 +74,20 @@ internal fun AnimatedNowPlayingArtwork(
     isPreviousTransition: Boolean,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onFavouriteToggle: () -> Unit,
-    onShowMoreActions: () -> Unit,
     onVisualizerEnabledChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (LocalInspectionMode.current) {
+        ArtworkThumbnail(
+            artworkUri = artworkUri,
+            modifier = modifier,
+            visualizerLevels = visualizerLevels,
+            isPlaying = isPlaying,
+            allowVisualizerToggle = true,
+            showFullCover = true
+        )
+        return
+    }
     val context = LocalContext.current
     val audioManager = remember(context) {
         context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -269,91 +264,15 @@ internal fun AnimatedNowPlayingArtwork(
                     rotationZ = incomingRotationStart * (1f - progress)
                 }
         )
-        Column(
-            modifier =
-                Modifier.align(Alignment.BottomStart)
-                    .padding(12.dp)
-                    .zIndex(1f)
-                    .background(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
-                        shape = MaterialTheme.shapes.medium
-                    )
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-        ) {
-            Text(
-                text = song.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-            Text(
-                text =
-                    listOf(song.artist, song.album)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" • "),
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1
-            )
-        }
-        Row(
-            modifier =
-                Modifier.align(Alignment.TopEnd)
-                    .padding(8.dp)
-                    .zIndex(1f)
-                    .background(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
-                        shape = MaterialTheme.shapes.medium
-                    )
-        ) {
-            IconButton(
-                onClick = onFavouriteToggle,
-                modifier = Modifier.semantics {
-                    contentDescription =
-                        if (song.isFavourite) "Remove from favourites"
-                        else "Add to favourites"
-                }
-            ) {
-                Icon(
-                    imageVector =
-                        if (song.isFavourite) Icons.Filled.Favorite
-                        else Icons.Outlined.FavoriteBorder,
-                    contentDescription = null
-                )
-            }
-            if (song.isCastEligible()) {
-                AndroidView(
-                    factory = { viewContext ->
-                        MediaRouteButton(viewContext).also { button ->
-                            configureCastButton(viewContext, button)
-                            button.contentDescription = "Stream to device"
-                        }
-                    },
-                    modifier = Modifier.size(48.dp)
-                )
-            }
-            IconButton(
-                onClick = onShowMoreActions,
-                modifier = Modifier.semantics { contentDescription = "More actions" }
-            ) {
-                Icon(imageVector = Icons.Outlined.MoreVert, contentDescription = null)
-            }
-        }
         VolumeIndicator(
             volume = currentVolume,
             maximumVolume = maximumVolume,
             modifier =
                 Modifier.align(Alignment.CenterEnd)
-                    .padding(end = 16.dp)
-                    .zIndex(1f)
+                    .padding(end = Spacing.page, top = Spacing.related, bottom = Spacing.related)
         )
     }
 }
-
-private fun Song.isCastEligible(): Boolean =
-    source == SongSource.STREAM &&
-            runCatching {
-                android.net.Uri.parse(uri).scheme?.lowercase() in setOf("http", "https")
-            }.getOrDefault(false)
 
 @Composable
 private fun VolumeIndicator(
@@ -367,7 +286,7 @@ private fun VolumeIndicator(
         modifier =
             modifier.size(width = 8.dp, height = 120.dp)
                 .clip(shape)
-                .background(Color.DarkGray.copy(alpha = 0.5f))
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.76f))
                 .semantics {
                     contentDescription = "Media volume"
                     progressBarRangeInfo =
@@ -379,7 +298,7 @@ private fun VolumeIndicator(
                 Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .fillMaxHeight(fraction = volumeFraction)
-                    .background(Color.LightGray)
+                    .background(MaterialTheme.colorScheme.primary)
         )
     }
 }
@@ -407,7 +326,7 @@ private fun NowPlayingCoverArtwork(
         visualizerLevels = cover.visualizerLevels,
         isPlaying = cover.isPlaying,
         preferVisualizer = preferVisualizer,
-        placeholderGlyph = NO_ARTWORK_GLYPH,
+        showFullCover = true,
         allowVisualizerToggle = allowVisualizerToggle,
         onVisualizerEnabledChange = onVisualizerEnabledChange,
         modifier = modifier

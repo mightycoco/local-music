@@ -29,31 +29,15 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.PlayCircle
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -70,9 +55,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -81,17 +64,11 @@ import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.localmusic.player.bluetooth.CarAudioDevice
 import com.localmusic.player.bluetooth.CarModeDetector
-import com.localmusic.player.domain.model.LibraryFilter
-import com.localmusic.player.domain.model.RadioStation
 import com.localmusic.player.domain.model.Song
-import com.localmusic.player.domain.model.SortOrder
 import com.localmusic.player.playlist.M3uPlaylist
 import com.localmusic.player.playlist.M3uPlaylistCodec
-import com.localmusic.player.playlist.M3uPlaylistEntry
-import com.localmusic.player.playlist.toM3uEntry
-import com.localmusic.player.ui.theme.AppThemeMode
+import com.localmusic.player.ui.theme.Spacing
 import com.localmusic.player.ui.theme.UiAnimationTimings
-import java.io.Reader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import com.localmusic.player.playlist.readPlaylistText
@@ -102,18 +79,6 @@ import kotlinx.coroutines.yield
 import kotlin.math.abs
 
 internal const val VISUALIZER_FPS = 20
-
-internal object AppIcons {
-    val Home = Icons.Outlined.Home
-    val NowPlaying = Icons.Outlined.PlayCircle
-    val Playlists = Icons.AutoMirrored.Outlined.PlaylistPlay
-    val Favourite = Icons.Outlined.FavoriteBorder
-    val Settings = Icons.Outlined.Settings
-}
-
-internal const val PLAYING_INDICATOR = "၊၊|၊|။|||။၊|။•"
-internal const val NO_ARTWORK_GLYPH = "╭∩╮( •̀_•́ )╭∩╮"
-internal const val NO_ARTWORK_THUMB_GLYPH = ".°•"
 
 @Composable
 fun HomeRoute(viewModel: HomeViewModel, uiState: HomeUiState) {
@@ -450,6 +415,7 @@ fun HomeRoute(viewModel: HomeViewModel, uiState: HomeUiState) {
                     appearance =
                         AppearanceActions(
                             selectTheme = viewModel::selectThemeMode,
+                            setDynamicColorEnabled = viewModel::setDynamicColorEnabled,
                             clearArtworkCache = viewModel::clearArtworkCache,
                             setExternalArtworkDownloadEnabled =
                                 viewModel::setExternalArtworkDownloadEnabled,
@@ -478,7 +444,6 @@ fun HomeRoute(viewModel: HomeViewModel, uiState: HomeUiState) {
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeScreen(
     uiState: HomeUiState,
@@ -489,9 +454,6 @@ internal fun HomeScreen(
     appActions: AppActions
 ) {
     val libraryListState = rememberLazyListState()
-    val showTopBar =
-        uiState.selectedScreen != HomeScreenDestination.NowPlaying &&
-                uiState.selectedScreen != HomeScreenDestination.RadioBrowser
     val screenSwipeThreshold = with(LocalDensity.current) { 72.dp.toPx() }
     var playlistEditorName by rememberSaveable { mutableStateOf<String?>(null) }
     var playlistEditorReturnDestination by rememberSaveable {
@@ -509,88 +471,50 @@ internal fun HomeScreen(
             appActions.radio.stopPreview()
         }
         appActions.navigation.selectScreen(
-            if (uiState.selectedScreen == HomeScreenDestination.PlaylistEditor ||
-                uiState.selectedScreen == HomeScreenDestination.RadioBrowser
-            ) {
-                playlistEditorReturnDestination
-            } else {
-                HomeScreenDestination.Home
+            when (uiState.selectedScreen) {
+                HomeScreenDestination.RadioBrowser -> HomeScreenDestination.PlaylistEditor
+                HomeScreenDestination.PlaylistEditor -> playlistEditorReturnDestination
+                else -> HomeScreenDestination.Home
             }
         )
     }
 
-    Scaffold(
-        topBar = {
-            if (showTopBar) {
-                val nowPlayingSong = uiState.nowPlayingSong
-                if (nowPlayingSong == null) {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                text = "Local Music",
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Light
-                            )
-                        }
-                    )
-                } else {
-                    Surface(modifier = Modifier.fillMaxWidth(), tonalElevation = 2.dp) {
-                        MiniPlayer(
-                            song = nowPlayingSong,
-                            artworkUri = uiState.artworkBySongId[nowPlayingSong.id],
-                            isPlaying = uiState.isPlaying,
-                            playbackPosition = playbackPosition,
-                            isCarMode = uiState.isCarMode,
-                            onOpenNowPlaying = {
-                                appActions.navigation.selectScreen(
-                                    HomeScreenDestination.NowPlaying
-                                )
-                            },
-                            playbackActions = playbackActions
+    HomeScaffold(
+        destination = uiState.selectedScreen,
+        navigate = appActions.navigation.selectScreen,
+        miniPlayer = {
+            uiState.nowPlayingSong?.let { nowPlayingSong ->
+                MiniPlayer(
+                    song = nowPlayingSong,
+                    artworkUri = uiState.artworkBySongId[nowPlayingSong.id],
+                    isPlaying = uiState.isPlaying,
+                    playbackPosition = playbackPosition,
+                    isCarMode = uiState.isCarMode,
+                    onOpenNowPlaying = {
+                        appActions.navigation.selectScreen(
+                            HomeScreenDestination.NowPlaying
                         )
-                    }
-                }
-            }
-        },
-        bottomBar = {
-            if (uiState.selectedScreen != HomeScreenDestination.PlaylistEditor &&
-                uiState.selectedScreen != HomeScreenDestination.RadioBrowser
-            ) {
-                NavigationBar {
-                    navigationDestinations.forEach { destination ->
-                        NavigationBarItem(
-                            selected = uiState.selectedScreen == destination,
-                            onClick = { appActions.navigation.selectScreen(destination) },
-                            icon = {
-                                Icon(
-                                    imageVector = destination.icon(),
-                                    contentDescription = destination.name
-                                )
-                            },
-                            label = null
-                        )
-                    }
-                }
+                    },
+                    playbackActions = playbackActions
+                )
             }
         }
-    ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
-            if (!hasAudioPermission) {
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            if (!hasAudioPermission && uiState.selectedScreen == HomeScreenDestination.Home) {
                 PermissionBanner(
                     onRequestPermission = appActions.navigation.requestAudioPermission
                 )
-                Spacer(modifier = Modifier.height(12.dp))
             }
             uiState.refreshError?.let { error ->
-                Text(text = error, color = MaterialTheme.colorScheme.error)
-                Spacer(modifier = Modifier.height(12.dp))
+                Text(error, Modifier.padding(vertical = Spacing.related), color = MaterialTheme.colorScheme.error)
             }
             if (uiState.isRefreshing) {
                 Text(
-                    text = "Refreshing local music...",
+                    text = "Refreshing local musicâ€¦",
+                    modifier = Modifier.padding(vertical = Spacing.related),
                     style = MaterialTheme.typography.bodyMedium
                 )
-                Spacer(modifier = Modifier.height(12.dp))
             }
             AnimatedContent(
                 modifier =
@@ -711,14 +635,16 @@ internal fun HomeScreen(
                                 }
                             )
 
-                        HomeScreenDestination.Favourites ->
+                        HomeScreenDestination.Favourites -> {
+                            LibrarySearch(uiState, appActions.library)
+                            val searching = uiState.searchQuery.isNotBlank()
                             PagedSongList(
                                 songs = librarySongs,
                                 artworkBySongId = uiState.artworkBySongId,
                                 nowPlayingSongId = uiState.nowPlayingSong?.id,
                                 isPlaying = uiState.isPlaying,
-                                emptyTitle = "No favourites yet",
-                                emptyMessage =
+                                emptyTitle = if (searching) "No matching favourites" else "No favourites yet",
+                                emptyMessage = if (searching) "Try a different search." else
                                     "Mark songs or online streams as favourites to pin them here.",
                                 playlists = uiState.importedPlaylists,
                                 actions =
@@ -727,6 +653,7 @@ internal fun HomeScreen(
                                         createPlaylist = appActions.playlists.catalog.create
                                     )
                             )
+                        }
 
                         HomeScreenDestination.Settings ->
                             SettingsContent(
@@ -785,44 +712,31 @@ internal fun HomeScreen(
     }
 }
 
-private fun HomeScreenDestination.icon(): ImageVector =
-    when (this) {
-        HomeScreenDestination.Home -> AppIcons.Home
-        HomeScreenDestination.NowPlaying -> AppIcons.NowPlaying
-        HomeScreenDestination.Playlists -> AppIcons.Playlists
-        HomeScreenDestination.Favourites -> AppIcons.Favourite
-        HomeScreenDestination.Settings -> AppIcons.Settings
-        HomeScreenDestination.PlaylistEditor -> AppIcons.Playlists
-        HomeScreenDestination.RadioBrowser -> AppIcons.Playlists
-    }
-
 private fun HomeScreenDestination.previous(): HomeScreenDestination {
     val destinations = navigationDestinations
-    return destinations[(ordinal - 1 + destinations.size) % destinations.size]
+    return destinations[(destinations.indexOf(this) - 1 + destinations.size) % destinations.size]
 }
 
 private fun HomeScreenDestination.next(): HomeScreenDestination {
     val destinations = navigationDestinations
-    return destinations[(ordinal + 1) % destinations.size]
+    return destinations[(destinations.indexOf(this) + 1) % destinations.size]
 }
 
 private fun HomeScreenDestination.movesForwardTo(target: HomeScreenDestination): Boolean =
     target == next() || (target != previous() && target.ordinal > ordinal)
 
-private val navigationDestinations =
-    HomeScreenDestination.entries.filterNot {
-        it == HomeScreenDestination.PlaylistEditor || it == HomeScreenDestination.RadioBrowser
-    }
-
 @Composable
 private fun PermissionBanner(onRequestPermission: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "Allow audio access to index local songs.",
-            style = MaterialTheme.typography.bodyLarge
+    ListItem(
+        modifier = Modifier.padding(bottom = Spacing.related).clip(MaterialTheme.shapes.large),
+        headlineContent = { Text("Allow audio access to find music on this device.") },
+        trailingContent = {
+            TextButton(onClick = onRequestPermission) { Text("Allow") }
+        },
+        colors = ListItemDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
         )
-        Button(onClick = onRequestPermission) { Text("Allow Audio Access") }
-    }
+    )
 }
 
 @SuppressLint("MissingPermission")

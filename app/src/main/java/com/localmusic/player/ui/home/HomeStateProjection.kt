@@ -10,6 +10,7 @@ internal data class PlaybackModeState(val isShuffleEnabled: Boolean, val repeatM
 
 internal data class AppearanceState(
     val themeMode: AppThemeMode,
+    val dynamicColorEnabled: Boolean,
     val isExternalArtworkDownloadEnabled: Boolean,
     val isVisualizerPreferred: Boolean
 )

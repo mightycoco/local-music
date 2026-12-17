@@ -3,62 +3,176 @@ package com.localmusic.player.ui.home
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.localmusic.player.domain.model.Song
-import com.localmusic.player.playlist.M3uPlaylist
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
-import kotlinx.coroutines.delay
+import com.localmusic.player.domain.model.Song
+import com.localmusic.player.playlist.M3uPlaylist
+import com.localmusic.player.ui.theme.Spacing
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
-internal fun EmptyState(title: String, message: String, modifier: Modifier = Modifier) {
+internal fun EmptyState(
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+    scrollable: Boolean = true,
+    action: (@Composable () -> Unit)? = null
+) {
     Column(
-        modifier = modifier.padding(top = 48.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = modifier.fillMaxWidth()
+            .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .padding(vertical = Spacing.section, horizontal = Spacing.page),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.related, Alignment.CenterVertically)
     ) {
-        Text(text = title, style = MaterialTheme.typography.headlineSmall)
-        Text(text = message, style = MaterialTheme.typography.bodyLarge)
+        Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Text(
+            message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        action?.invoke()
+    }
+}
+
+@Composable
+internal fun MusicSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    hint: String,
+    modifier: Modifier = Modifier,
+    onSearch: (() -> Unit)? = null,
+    isSearching: Boolean = false
+) {
+    val focusManager = LocalFocusManager.current
+    val canSubmit = query.isNotBlank() && !isSearching
+    fun submit() {
+        focusManager.clearFocus()
+        if (canSubmit) onSearch?.invoke()
+    }
+    // Keep selection and composition local while the view model owns the query text.
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(query))
+    }
+    val container = MaterialTheme.colorScheme.surfaceContainerHigh
+    TextField(
+        value = field.copy(text = query),
+        onValueChange = {
+            field = it
+            if (it.text != query) onQueryChange(it.text)
+        },
+        modifier = modifier.fillMaxWidth().onFocusChanged {
+            if (it.isFocused && onSearch != null) {
+                field = field.copy(selection = TextRange(0, query.length))
+            }
+        },
+        placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        singleLine = true,
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = container,
+            unfocusedContainerColor = container,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent
+        ),
+        leadingIcon = {
+            if (onSearch == null) {
+                Icon(Icons.Outlined.Search, contentDescription = null)
+            } else {
+                IconButton(onClick = ::submit, enabled = canSubmit) {
+                    Icon(Icons.Outlined.Search, contentDescription = "Search")
+                }
+            }
+        },
+        trailingIcon = if (query.isEmpty()) null else {
+            {
+                IconButton(onClick = {
+                    field = TextFieldValue()
+                    onQueryChange("")
+                }) { Icon(Icons.Outlined.Close, contentDescription = "Clear search") }
+            }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { submit() })
+    )
+}
+
+@Composable
+internal fun CatalogHeader(title: String, onBack: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.related),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+        }
+        Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
 internal fun CreatePlaylistDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
-    var playlistName by remember { mutableStateOf("") }
+    var playlistName by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("New playlist") },
@@ -87,7 +201,7 @@ internal fun PlaylistChooserDialog(
     onPlaylistSelected: (String) -> Unit,
     onCreatePlaylist: (String) -> Unit
 ) {
-    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
     if (showCreatePlaylistDialog) {
         CreatePlaylistDialog(
             onDismiss = { showCreatePlaylistDialog = false },
@@ -103,7 +217,7 @@ internal fun PlaylistChooserDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add to playlist") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.related)) {
                 playlists.filterNot {
                     it.name == M3uPlaylist.QUEUE_NAME ||
                             it.name == M3uPlaylist.ONLINE_FAVOURITES_NAME
@@ -162,6 +276,12 @@ internal fun PagedSongList(
     playlists: List<M3uPlaylist>,
     actions: SongListActions
 ) {
+    if (songs.itemCount == 0 && songs.loadState.refresh is LoadState.Error) {
+        EmptyState("Couldn’t load songs", "Try loading your music again.", modifier) {
+            Button(onClick = songs::retry) { Text("Retry") }
+        }
+        return
+    }
     SongList(
         itemCount = songs.itemCount,
         songAt = { index -> itemAtOrNull(index, songs.itemCount) { songs[it] } },
@@ -241,7 +361,9 @@ private fun SongList(
         }.distinctUntilChanged().collect { currentArtworkRequest(it) }
     }
     if (isInitialLoad && itemCount == 0) {
-        CircularProgressIndicator(modifier = modifier.padding(48.dp))
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
         return
     }
     if (itemCount == 0) {
@@ -256,8 +378,8 @@ private fun SongList(
     LazyColumn(
         state = listState,
         modifier = modifier,
-        contentPadding = PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        contentPadding = PaddingValues(bottom = Spacing.section),
+        verticalArrangement = Arrangement.spacedBy(Spacing.tight)
     ) {
         if (keyAt == null) {
             items(count = itemCount) { index ->
@@ -347,6 +469,13 @@ private fun SongList(
     }
 }
 
+// Android can return a literal placeholder for missing MediaStore tags.
+internal fun trackSubtitle(artist: String, album: String = ""): String =
+    listOf(artist, album)
+        .filter { it.isNotBlank() && it != "<unknown>" }
+        .joinToString(" · ")
+        .ifEmpty { "Unknown artist" }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SongListItem(
@@ -367,34 +496,53 @@ private fun SongListItem(
         )
         return
     }
+    val current = song.id == nowPlayingSongId
     ListItem(
-        modifier =
-            Modifier.combinedClickable(
-                onClick = { actions.select(song) },
-                onLongClick = { onShowActions(song) }
-            ),
-        leadingContent = { ArtworkThumbnail(artworkUri = artworkBySongId[song.id]) },
-        headlineContent = {
-            PlayingSongTitle(
-                title = song.title,
-                isCurrent = song.id == nowPlayingSongId,
-                isPlaying = isPlaying
+        modifier = Modifier.clip(MaterialTheme.shapes.large).combinedClickable(
+            onClick = { actions.select(song) },
+            onLongClickLabel = "Song actions",
+            onLongClick = { onShowActions(song) }
+        ),
+        colors = musicRowColors(current),
+        leadingContent = {
+            ArtworkThumbnail(
+                artworkUri = artworkBySongId[song.id],
+                modifier = Modifier.size(48.dp).clip(MaterialTheme.shapes.medium)
             )
         },
-        supportingContent = { Text("${song.artist} - ${song.album}") },
+        headlineContent = { PlayingSongTitle(song.title, current, isPlaying) },
+        supportingContent = {
+            Text(trackSubtitle(song.artist, song.album), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
         trailingContent = {
-            IconButton(onClick = { actions.toggleFavourite(song) }) {
-                Icon(
-                    imageVector =
-                        if (song.isFavourite) Icons.Filled.Favorite
-                        else Icons.Outlined.FavoriteBorder,
-                    contentDescription = null,
-                    modifier = Modifier.size(64.dp)
-                )
-            }
+            FavouriteButton(song.isFavourite) { actions.toggleFavourite(song) }
         }
     )
 }
+
+@Composable
+internal fun FavouriteButton(isFavourite: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(
+            imageVector = if (isFavourite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            contentDescription = if (isFavourite) "Remove from favourites" else "Add to favourites",
+            tint = if (isFavourite) MaterialTheme.colorScheme.primary else LocalContentColor.current
+        )
+    }
+}
+
+@Composable
+internal fun musicRowColors(selected: Boolean) =
+    if (selected) {
+        val content = MaterialTheme.colorScheme.onSecondaryContainer
+        ListItemDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            headlineColor = content,
+            supportingColor = content,
+            leadingIconColor = content,
+            trailingIconColor = content
+        )
+    } else ListItemDefaults.colors()
 
 @Composable
 internal fun PlayingSongTitle(
@@ -403,32 +551,17 @@ internal fun PlayingSongTitle(
     isPlaying: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val indicator = PLAYING_INDICATOR
-    var offset by remember(indicator) { mutableIntStateOf(0) }
-
-    LaunchedEffect(isCurrent, isPlaying, indicator) {
-        offset = 0
-        if (isCurrent && isPlaying && indicator.length > 1) {
-            while (true) {
-                delay(PLAYING_INDICATOR_FRAME_MILLIS)
-                offset = (offset + 1) % indicator.length
-            }
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.tight)
+    ) {
+        if (isCurrent) {
+            Icon(
+                if (isPlaying) Icons.Filled.Equalizer else Icons.Filled.Pause,
+                contentDescription = if (isPlaying) "Playing" else "Paused"
+            )
         }
+        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-
-    val rotatedIndicator = indicator.drop(offset) + indicator.take(offset)
-    Text(
-        text = if (isCurrent) "$rotatedIndicator $title" else title,
-        modifier =
-            if (isCurrent) {
-                modifier.clearAndSetSemantics {
-                    contentDescription = if (isPlaying) "Playing $title" else "Paused $title"
-                }
-            } else {
-                modifier
-            },
-        maxLines = 1
-    )
 }
-
-private const val PLAYING_INDICATOR_FRAME_MILLIS = 200L

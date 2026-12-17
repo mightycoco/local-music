@@ -2,9 +2,10 @@ package com.localmusic.player.ui.home
 
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,54 +19,59 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
-import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.localmusic.player.playlist.M3uPlaylist
-import com.localmusic.player.playlist.M3uPlaylistEntry
+import com.localmusic.player.ui.theme.Spacing
 import com.localmusic.player.ui.theme.UiAnimationTimings
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
 internal fun PlaylistContent(
@@ -74,85 +80,83 @@ internal fun PlaylistContent(
     documentActions: PlaylistDocumentActions,
     onOpenPlaylistEditor: (M3uPlaylist) -> Unit
 ) {
-    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
     var playlistToRename by remember { mutableStateOf<M3uPlaylist?>(null) }
     var playlistToDuplicate by remember { mutableStateOf<M3uPlaylist?>(null) }
+    var playlistToDelete by remember { mutableStateOf<M3uPlaylist?>(null) }
+    val visiblePlaylists = uiState.importedPlaylists.filterNot { it.name == M3uPlaylist.ONLINE_FAVOURITES_NAME }
+    val listState = rememberLazyListState()
+    val expanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            IconButton(
-                onClick = { showCreatePlaylistDialog = true },
-                modifier = Modifier.semantics { contentDescription = "New playlist" }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(imageVector = Icons.Outlined.Add, contentDescription = null)
+                TextButton(onClick = documentActions.import) {
+                    Icon(Icons.Outlined.FileDownload, contentDescription = null)
+                    Spacer(Modifier.size(Spacing.related))
+                    Text("Import M3U")
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = documentActions.exportLibrary) {
+                    Icon(Icons.Outlined.FileUpload, contentDescription = "Export library as M3U")
+                }
             }
-            IconButton(
-                onClick = documentActions.import,
-                modifier = Modifier.semantics { contentDescription = "Import M3U" }
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(bottom = 56.dp + Spacing.page + Spacing.page),
+                verticalArrangement = Arrangement.spacedBy(Spacing.tight)
             ) {
-                Icon(imageVector = Icons.Outlined.FileDownload, contentDescription = null)
-            }
-            IconButton(
-                onClick = documentActions.exportLibrary,
-                modifier = Modifier.semantics { contentDescription = "Export M3U" }
-            ) {
-                Icon(imageVector = Icons.Outlined.FileUpload, contentDescription = null)
-            }
-        }
-
-        val visiblePlaylists =
-            uiState.importedPlaylists.filterNot { it.name == M3uPlaylist.ONLINE_FAVOURITES_NAME }
-        if (visiblePlaylists.isEmpty()) {
-            EmptyState(
-                title = "No playlists imported",
-                message = "Import a local M3U file to add a playlist."
-            )
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(visiblePlaylists) { playlist ->
-                    var showActions by remember(playlist.name) { mutableStateOf(false) }
+                items(visiblePlaylists, key = { it.name }) { playlist ->
+                    val isQueue = playlist.name == M3uPlaylist.QUEUE_NAME
+                    val count = playlist.entries.size
+                    var showActions by remember { mutableStateOf(false) }
                     ListItem(
-                        modifier = Modifier.clickable { onOpenPlaylistEditor(playlist) },
-                        headlineContent = { Text(playlist.name) },
-                        supportingContent = { Text("${playlist.entries.size} entries") },
+                        modifier = Modifier.clip(MaterialTheme.shapes.large)
+                            .clickable { onOpenPlaylistEditor(playlist) },
+                        headlineContent = { Text(playlist.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text(if (count == 1) "1 entry" else "$count entries") },
+                        leadingContent = {
+                            Box(
+                                Modifier.size(48.dp).background(
+                                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    MaterialTheme.shapes.medium
+                                ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    if (isQueue) Icons.AutoMirrored.Outlined.QueueMusic else Icons.Outlined.LibraryMusic,
+                                    contentDescription = null
+                                )
+                            }
+                        },
                         trailingContent = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = { catalogActions.enqueue(playlist) },
-                                    enabled = playlist.entries.isNotEmpty() &&
-                                            playlist.name != M3uPlaylist.QUEUE_NAME,
-                                    modifier = Modifier.semantics {
-                                        contentDescription = "Add playlist to queue"
+                                if (!isQueue) {
+                                    IconButton(
+                                        onClick = { catalogActions.enqueue(playlist) },
+                                        enabled = count > 0
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                            contentDescription = "Add playlist to queue"
+                                        )
                                     }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
-                                        contentDescription = null
-                                    )
                                 }
                                 Box {
                                     IconButton(onClick = { showActions = true }) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.MoreVert,
-                                            contentDescription = "Playlist actions"
-                                        )
+                                        Icon(Icons.Outlined.MoreVert, contentDescription = "Playlist actions")
                                     }
                                     DropdownMenu(
                                         expanded = showActions,
                                         onDismissRequest = { showActions = false }
                                     ) {
-                                        if (playlist.name == M3uPlaylist.QUEUE_NAME) {
-                                            DropdownMenuItem(
-                                                text = { Text("Clear") },
-                                                onClick = {
-                                                    catalogActions.clearQueue()
-                                                    showActions = false
-                                                }
-                                            )
-                                        } else {
+                                        if (!isQueue) {
                                             DropdownMenuItem(
                                                 text = { Text("Play") },
-                                                enabled = playlist.entries.isNotEmpty(),
+                                                enabled = count > 0,
                                                 onClick = {
                                                     catalogActions.play(playlist)
                                                     showActions = false
@@ -179,22 +183,56 @@ internal fun PlaylistContent(
                                                     showActions = false
                                                 }
                                             )
-                                            DropdownMenuItem(
-                                                text = { Text("Delete") },
-                                                onClick = {
-                                                    catalogActions.delete(playlist)
-                                                    showActions = false
-                                                }
-                                            )
                                         }
+                                        DropdownMenuItem(
+                                            text = { Text(if (isQueue) "Clear" else "Delete") },
+                                            enabled = !isQueue || count > 0,
+                                            onClick = {
+                                                playlistToDelete = playlist
+                                                showActions = false
+                                            }
+                                        )
                                     }
                                 }
                             }
                         }
                     )
                 }
+                if (visiblePlaylists.none { it.name != M3uPlaylist.QUEUE_NAME }) {
+                    item {
+                        EmptyState(
+                            title = "No playlists yet",
+                            message = "Create a playlist or import an M3U file.",
+                            scrollable = false
+                        )
+                    }
+                }
             }
         }
+        ExtendedFloatingActionButton(
+            onClick = { showCreatePlaylistDialog = true },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = Spacing.page),
+            expanded = expanded,
+            icon = {
+                Icon(Icons.Outlined.Add, contentDescription = if (expanded) null else "New playlist")
+            },
+            text = { Text("New playlist") }
+        )
+    }
+
+    playlistToDelete?.let { playlist ->
+        val isQueue = playlist.name == M3uPlaylist.QUEUE_NAME
+        ConfirmPlaylistActionDialog(
+            title = if (isQueue) "Clear queue?" else "Delete ${playlist.name}?",
+            message = if (isQueue) "This removes every entry from the queue."
+                else "Your music files will stay on this device.",
+            confirmLabel = if (isQueue) "Clear" else "Delete",
+            onDismiss = { playlistToDelete = null },
+            onConfirm = {
+                if (isQueue) catalogActions.clearQueue() else catalogActions.delete(playlist)
+                playlistToDelete = null
+            }
+        )
     }
 
     if (showCreatePlaylistDialog) {
@@ -245,13 +283,16 @@ internal fun PlaylistEditorContent(
     editorActions: PlaylistEditorActions
 ) {
     var showClearConfirmation by remember { mutableStateOf(false) }
-    var showAddStreamDialog by remember { mutableStateOf(false) }
+    var showAddStreamDialog by rememberSaveable { mutableStateOf(false) }
     var showAddMenu by remember { mutableStateOf(false) }
     var entryToRemove by remember { mutableStateOf<Int?>(null) }
     var draggedEntryUri by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableStateOf(0f) }
-    val playlistRowHeight = 64.dp
-    val playlistRowSpacing = 4.dp
+    val typography = MaterialTheme.typography
+    val playlistRowHeight = with(LocalDensity.current) {
+        maxOf(64.dp, typography.bodyLarge.lineHeight.toDp() + typography.bodyMedium.lineHeight.toDp() + Spacing.page)
+    }
+    val playlistRowSpacing = Spacing.tight
     val rowPitchPx = with(LocalDensity.current) { (playlistRowHeight + playlistRowSpacing).toPx() }
     val currentPlaylist by rememberUpdatedState(playlist)
     val currentOnMoveEntry by rememberUpdatedState(editorActions.moveEntry)
@@ -269,42 +310,37 @@ internal fun PlaylistEditorContent(
 
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(imageVector = Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Text(playlist.name, style = MaterialTheme.typography.headlineSmall, maxLines = 1)
-            Spacer(modifier = Modifier.size(48.dp))
-        }
+        CatalogHeader(playlist.name, onBack)
 
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.related),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
+            Button(
                 onClick = { catalogActions.play(playlist) },
                 enabled = playlist.entries.isNotEmpty()
-            ) { Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = "Play") }
+            ) {
+                Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = null)
+                Spacer(Modifier.size(Spacing.tight))
+                Text("Play")
+            }
             Box {
                 IconButton(
                     onClick = { showAddMenu = true },
                     enabled = playlist.name != M3uPlaylist.QUEUE_NAME,
                     modifier = Modifier.semantics { contentDescription = "Add to playlist" }
-                ) { Text("+", fontSize = 28.sp) }
+                ) { Icon(Icons.Outlined.Add, contentDescription = null) }
                 DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
                     DropdownMenuItem(
-                        text = { Text("Add Stream") },
+                        text = { Text("Add stream") },
                         onClick = {
                             showAddMenu = false
                             showAddStreamDialog = true
                         }
                     )
                     DropdownMenuItem(
-                        text = { Text("Add Radio Station") },
+                        text = { Text("Add radio station") },
                         onClick = {
                             showAddMenu = false
                             editorActions.openRadioBrowser()
@@ -313,11 +349,10 @@ internal fun PlaylistEditorContent(
                 }
             }
             Spacer(modifier = Modifier.weight(1f))
-            OutlinedButton(
+            IconButton(
                 onClick = { showClearConfirmation = true },
                 enabled = playlist.entries.isNotEmpty(),
-                modifier = Modifier.size(48.dp).semantics { contentDescription = "Clear playlist" },
-                contentPadding = PaddingValues(0.dp)
+                modifier = Modifier.semantics { contentDescription = "Clear playlist" }
             ) {
                 Icon(imageVector = Icons.Outlined.DeleteOutline, contentDescription = null)
             }
@@ -330,14 +365,15 @@ internal fun PlaylistEditorContent(
             ) {
                 EmptyState(
                     title = "No entries",
-                    message = "Add songs or a stream to start this list."
+                    message = if (playlist.name == M3uPlaylist.QUEUE_NAME) "Play a song or add it to the queue."
+                        else "Add a stream here or press and hold a song in your library."
                 )
             }
         } else {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(vertical = 12.dp),
+                contentPadding = PaddingValues(vertical = Spacing.related),
                 verticalArrangement = Arrangement.spacedBy(playlistRowSpacing)
             ) {
                 items(playlist.entries.size, key = { index -> playlist.entries[index].uri }) { index ->
@@ -358,52 +394,49 @@ internal fun PlaylistEditorContent(
                         modifier =
                             Modifier.fillMaxWidth()
                                 .height(playlistRowHeight)
-                                .padding(horizontal = 16.dp)
+                                .graphicsLayer {
+                                    translationY = if (isDragged) dragOffset else placementOffset.toFloat()
+                                }
+                                .clip(MaterialTheme.shapes.large)
+                                .semantics {
+                                    customActions = buildList {
+                                        if (index > 0) add(CustomAccessibilityAction("Move up") {
+                                            editorActions.moveEntry(playlist, index, -1)
+                                            true
+                                        })
+                                        if (index < playlist.entries.lastIndex) add(CustomAccessibilityAction("Move down") {
+                                            editorActions.moveEntry(playlist, index, 1)
+                                            true
+                                        })
+                                    }
+                                }
                                 .combinedClickable(
+                                    onLongClickLabel = "Entry actions",
                                     onClick = { editorActions.playEntry(playlist, entry) },
                                     onLongClick = { entryToRemove = index }
                                 )
-                                .graphicsLayer {
-                                    translationY =
-                                        if (isDragged) dragOffset
-                                        else placementOffset.toFloat()
-                                },
+                                .padding(start = Spacing.page),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ArtworkThumbnail(
                             artworkUri = artworkByUri[entry.uri],
-                            modifier = Modifier.size(48.dp)
+                            modifier = Modifier.size(48.dp).clip(MaterialTheme.shapes.medium)
                         )
-                        Spacer(modifier = Modifier.size(12.dp))
+                        Spacer(modifier = Modifier.size(Spacing.page))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(entry.title, maxLines = 1)
+                            Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = typography.bodyLarge)
                             Text(
-                                entry.artist,
+                                trackSubtitle(entry.artist),
                                 maxLines = 1,
-                                style = MaterialTheme.typography.bodySmall
+                                overflow = TextOverflow.Ellipsis,
+                                style = typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        IconButton(
-                            onClick = { editorActions.toggleEntryFavourite(entry) },
-                            modifier = Modifier.semantics {
-                                contentDescription =
-                                    if (entry.uri in favouriteUris) {
-                                        "Remove from favourites"
-                                    } else {
-                                        "Add to favourites"
-                                    }
-                            }
-                        ) {
-                            Icon(
-                                imageVector =
-                                    if (entry.uri in favouriteUris) Icons.Filled.Favorite
-                                    else Icons.Outlined.FavoriteBorder,
-                                contentDescription = null
-                            )
-                        }
+                        FavouriteButton(entry.uri in favouriteUris) { editorActions.toggleEntryFavourite(entry) }
                         Box(
                             modifier =
-                                Modifier.size(48.dp).pointerInput(entry.uri) {
+                                Modifier.size(48.dp).pointerInput(entry.uri, rowPitchPx) {
                                     detectVerticalDragGestures(
                                         onDragStart = {
                                             if (currentPlaylist.entries.none {
@@ -473,7 +506,7 @@ internal fun PlaylistEditorContent(
                             onDismissRequest = { entryToRemove = null }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Remove from Playlist") },
+                                text = { Text("Remove from playlist") },
                                 onClick = {
                                     editorActions.removeEntry(playlist, index)
                                     entryToRemove = null
@@ -515,7 +548,7 @@ internal fun PlaylistEditorContent(
 
 @Composable
 private fun AddStreamDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
-    var streamUrl by remember { mutableStateOf("") }
+    var streamUrl by rememberSaveable { mutableStateOf("") }
     val normalizedUrl = streamUrl.trim()
     val isHttpUrl =
         normalizedUrl.startsWith("http://", ignoreCase = true) ||
@@ -523,7 +556,7 @@ private fun AddStreamDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) 
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Stream") },
+        title = { Text("Add stream") },
         text = {
             OutlinedTextField(
                 value = streamUrl,
@@ -566,7 +599,7 @@ private fun PlaylistNameDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
-    var playlistName by remember(initialName) { mutableStateOf(initialName) }
+    var playlistName by rememberSaveable(initialName) { mutableStateOf(initialName) }
 
     AlertDialog(
         onDismissRequest = onDismiss,

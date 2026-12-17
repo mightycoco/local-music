@@ -30,6 +30,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -149,7 +150,7 @@ class LocalMusicPlaybackService : MediaSessionService() {
             override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo,
                 customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
                 if (!isAppController(controller) || customCommand.customAction != PlaybackServiceCommands.command.customAction) {
-                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+                    return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
                 }
                 val operation = PlaybackServiceCommands.pending.take(args.getLong("id"))
                     // Media3 1.5.1 cannot round-trip positive RESULT_INFO_SKIPPED through
@@ -164,7 +165,7 @@ class LocalMusicPlaybackService : MediaSessionService() {
                 } catch (error: Exception) {
                     val message = error.message ?: "Playback command failed"
                     PlaybackServiceCommands.report(message)
-                    Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_UNKNOWN,
+                    Futures.immediateFuture(SessionResult(SessionError.ERROR_UNKNOWN,
                         Bundle().apply { putString("error", message) }))
                 } finally { dispatchingController = null }
             }

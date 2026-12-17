@@ -3,10 +3,15 @@ package com.localmusic.player.ui.home
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,6 +25,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.localmusic.player.BuildConfig
+import com.localmusic.player.ui.theme.Spacing
 import com.localmusic.player.updates.AndroidApkInstaller
 import com.localmusic.player.updates.AppUpdateViewModel
 import com.localmusic.player.updates.GitHubReleaseRepository
@@ -73,32 +79,50 @@ internal fun DistributionUpdateSection() {
         }
     }
 
-    OutlinedButton(
-        enabled = !state.busy,
-        onClick = {
-            if (state.release == null) updateViewModel.checkForUpdates()
-            else updateViewModel.requestInstall(installer.canRequestInstalls())
+    val release = state.release
+    if (release == null && !state.busy) {
+        SettingsActionRow(
+            title = "Check for updates",
+            onClick = updateViewModel::checkForUpdates,
+            summary = state.message,
+            icon = Icons.Outlined.SystemUpdate,
+            indicator = null,
+            isError = state.isError
+        )
+    } else {
+        Column(
+            Modifier.fillMaxWidth().settingsRowSurface().padding(Spacing.page),
+            verticalArrangement = Arrangement.spacedBy(Spacing.related)
+        ) {
+            val status = when (state.phase) {
+                UpdatePhase.Checking -> "Checking for updates…"
+                UpdatePhase.Downloading -> state.progress?.let { "Downloading… $it%" } ?: "Downloading…"
+                UpdatePhase.AwaitingPermission -> "Waiting for permission…"
+                UpdatePhase.ReadyToInstall, UpdatePhase.Installing -> "Opening installer…"
+                else -> "Update available"
+            }
+            Text(status, style = MaterialTheme.typography.bodyLarge)
+            if (state.phase == UpdatePhase.Downloading || state.phase == UpdatePhase.Checking) {
+                val progress = state.progress
+                if (progress == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                else LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+            }
+            state.message?.let { message ->
+                Text(
+                    message, style = MaterialTheme.typography.bodyMedium,
+                    color = if (state.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (release != null && !state.busy) {
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { updateViewModel.requestInstall(installer.canRequestInstalls()) }
+                ) { Text("Install v${release.versionName}") }
+                TextButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = updateViewModel::checkForUpdates
+                ) { Text("Check again") }
+            }
         }
-    ) {
-        Text(when (state.phase) {
-            UpdatePhase.Checking -> "Checking for updates…"
-            UpdatePhase.Downloading -> state.progress?.let { "Downloading… $it%" } ?: "Downloading…"
-            UpdatePhase.AwaitingPermission -> "Waiting for permission…"
-            UpdatePhase.ReadyToInstall, UpdatePhase.Installing -> "Opening installer…"
-            else -> state.release?.let { "Install v${it.versionName}" } ?: "Check for updates"
-        })
     }
-    if (state.phase == UpdatePhase.Downloading) {
-        val progress = state.progress
-        if (progress == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        else LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
-    }
-    state.message?.let { message ->
-        Text(message, style = MaterialTheme.typography.bodySmall,
-            color = if (state.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    if (state.release != null && !state.busy) {
-        TextButton(onClick = updateViewModel::checkForUpdates) { Text("Check again") }
-    }
-
 }
