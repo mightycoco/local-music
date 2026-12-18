@@ -93,7 +93,7 @@
 ## Remaining Prompt Requirements
 
 - [x] Implement Google Cast handoff for online HTTP(S) streams; physical receiver validation remains below.
-	- [x] Configure the Default Media Receiver and show the standard Cast chooser only for eligible Now Playing streams.
+\t- [x] Keep local playback available during unconfirmed Cast connection attempts; release tentative Cast ownership when connection or initialization fails before receiver handoff.\n\t- [x] Add regression coverage for failed connection fallback and confirmed receiver ownership remaining fail-closed.\n	- [x] Configure the Default Media Receiver and show the standard Cast chooser only for eligible Now Playing streams.
 	- [ ] Validate Citation Oasis discovery and receiver-side playback with a known HTTPS MP3 and a saved app stream.
 	- [x] Add remote stream state, URI load orchestration, acknowledged stop of both main engines after receiver playback/adoption, and remote play/pause controls.
 	- [x] Make the standard Cast dialog stop receiver playback, bound startup retries, and display connection status/errors.
