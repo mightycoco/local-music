@@ -225,7 +225,7 @@ class LocalMusicPlaybackService : MediaSessionService() {
     private fun beforeMainPlay(): Boolean {
         if (destroyed || previewBlocked) return false
         val route = cast.gate.state.value
-        if (route.blocksLocalStart) {
+        if (route.blocksLocalStart && !route.allowExistingLocalFallback) {
             PlaybackServiceCommands.report("Stop casting before starting local playback")
             return false
         }
@@ -237,7 +237,10 @@ class LocalMusicPlaybackService : MediaSessionService() {
 
     internal fun applyMainCommand(command: (Player) -> Unit) {
         check(stopPreview()) { "Could not finish stopping radio preview" }
-        if (!cast.gate.state.value.blocksLocalStart && !previewBlocked) player.setLocalPlaybackAllowed(true)
+        val route = cast.gate.state.value
+        if ((!route.blocksLocalStart || route.allowExistingLocalFallback) && !previewBlocked) {
+            player.setLocalPlaybackAllowed(true)
+        }
         command(player)
     }
 
