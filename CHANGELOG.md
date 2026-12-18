@@ -60,7 +60,8 @@
 - feat: add release notes and GitHub updates to About (a256516)
 
 ## 0.1.0 - Unreleased
-- Fixed local playback being blocked by failed or unavailable Cast connection attempts; Cast remains an optional handoff and confirmed receiver ownership still requires explicit termination.\n
+- Fixed local playback being blocked by failed or unavailable Cast connection attempts; Cast remains an optional handoff and confirmed receiver ownership still requires explicit termination.
+
 - Hardened startup and lifecycle ownership with a process-scoped database, lazy preview player, asynchronous Cast initialization, and cached library refreshes.
 - Fixed large-queue SQL limits, incomplete library exports, playlist save/delete/rename races, SAF duplicate detection, document error handling, playback history, audio focus, and headphone-disconnection behavior.
 - Separated playback position updates from structural UI projections, bounded visible artwork work, sized unloaded Paging rows to preserve list geometry, and preserved document/editor state across rotation.
