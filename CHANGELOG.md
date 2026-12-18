@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0 (minor release)
+
+- fix: release local playback after failed Cast connection attempts (d49c0bf)
+- fix: keep local play available while Cast handoff is unconfirmed (96ec9b0)
+- test: cover local fallback when Cast connection is unavailable (e7d5121)
+- docs: define local playback as primary and Cast as optional (7b073f9)
+- docs: record local\-first Cast fallback requirements (089875e)
+- docs: note local playback fallback fix (96440b6)
+- docs: correct line breaks in playback requirements (11e138f)
+- docs: correct line breaks in playback requirements (6691c58)
+- docs: fix escaped newlines in playback notes (d0ac194)
+- docs: fix escaped newlines in playback notes (50c1a8b)
+- Bump actions/upload\-artifact from 4\.6\.2 to 7\.0\.2 \(\#2\) (4d15b34)
+- Bump actions/download\-artifact from 4\.3\.0 to 8\.0\.2 \(\#4\) (027f57d)
+- Bump actions/checkout from 4\.4\.0 to 7\.0\.1 \(\#10\) (4da612d)
+
 ## 0.7.0 (minor release)
 
 - refactor: simplify library models and dependency wiring (f3db3c1)
