@@ -63,7 +63,11 @@ internal class GoogleCastRemoteStreamController(
 
             override fun onConnectionFailed(message: String) {
                 clearRequest()
-                gate.uncertain(message)
+                // A failed attempt before receiver ownership is established is not an
+                // active Cast session. Release the tentative marker so local playback
+                // remains the primary path. A previously confirmed receiver still fails closed.
+                if (gate.state.value.allowExistingLocalFallback) gate.sessionEnded()
+                else gate.uncertain(message)
                 mutableState.value = preparedSong?.toState(RemoteStreamStatus.Error)
                     ?.copy(errorMessage = message)
                     ?: RemoteStreamState(status = RemoteStreamStatus.Error, errorMessage = message)
@@ -72,7 +76,9 @@ internal class GoogleCastRemoteStreamController(
             override fun onInitializationFailed(message: String) {
                 // Missing/unavailable Cast support must not block ordinary local playback.
                 // An outstanding session from before process death still fails closed.
-                if (gate.state.value.phase != CastPlaybackGate.Phase.None) gate.uncertain(message)
+                val ownership = gate.state.value
+                if (ownership.allowExistingLocalFallback) gate.sessionEnded()
+                else if (ownership.phase != CastPlaybackGate.Phase.None) gate.uncertain(message)
                 mutableState.value = RemoteStreamState(status = RemoteStreamStatus.Error, errorMessage = message)
             }
         }
