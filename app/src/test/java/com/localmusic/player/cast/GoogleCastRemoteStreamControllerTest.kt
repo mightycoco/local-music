@@ -472,6 +472,42 @@ class GoogleCastRemoteStreamControllerTest {
         }
     }
 
+    @Test
+    fun failedConnectionAttemptReleasesTentativeCastOwnershipForLocalPlayback() = runTest {
+        val marker = MemoryCastSessionMarker()
+        fixture(connected = false, gate = CastPlaybackGate(marker)).use { fixture ->
+            fixture.controller.prepare(song)
+            fixture.connection.connect()
+            runCurrent()
+
+            assertTrue(fixture.controller.gate.state.value.allowExistingLocalFallback)
+            fixture.connection.connected = false
+            fixture.connection.listener?.onConnectionFailed("Could not connect to Cast device")
+
+            assertEquals(CastPlaybackGate.Phase.None, fixture.controller.gate.state.value.phase)
+            assertFalse(fixture.controller.gate.state.value.blocksLocalStart)
+            assertFalse(marker.read())
+            assertEquals(RemoteStreamStatus.Error, fixture.controller.state.value.status)
+        }
+    }
+
+    @Test
+    fun connectionFailureAfterReceiverOwnershipRemainsFailClosed() = runTest {
+        fixture().use { fixture ->
+            fixture.controller.prepare(song)
+            runCurrent()
+            fixture.media.emit(song.uri, RemoteStreamStatus.Playing)
+            val gate = fixture.controller.gate
+            gate.acknowledgeLocalStopped(gate.state.value.generation)
+            fixture.connection.connected = false
+            fixture.connection.listener?.onConnectionFailed("Connection interrupted")
+
+            assertEquals(CastPlaybackGate.Phase.Uncertain, gate.state.value.phase)
+            assertTrue(gate.state.value.blocksLocalStart)
+            assertFalse(gate.state.value.allowExistingLocalFallback)
+        }
+    }
+
     private fun TestScope.fixture(
         connected: Boolean = true,
         mediaReady: Boolean = true,
