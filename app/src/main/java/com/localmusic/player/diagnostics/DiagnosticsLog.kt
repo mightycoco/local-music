@@ -102,15 +102,17 @@ object DiagnosticsLog {
         }
     }
 
-    private fun appendCrash(context: Context, thread: Thread, error: Throwable) = synchronized(lock) {
-        if (!isEnabled(context)) return
-        runCatching {
-            val stack = error.stackTraceToString()
-                .replace(Regex("https?://[^\\s)]+")) { match ->
-                    match.value.substringBefore('?').substringBefore('#')
-                }
-                .take(64 * 1024)
-            append(context, "${timestamp.get().format(Date())}  FATAL thread=${thread.name}\n$stack\n")
+    private fun appendCrash(context: Context, thread: Thread, error: Throwable) {
+        synchronized(lock) {
+            if (!isEnabled(context)) return@synchronized
+            runCatching {
+                val stack = error.stackTraceToString()
+                    .replace(Regex("https?://[^\\s)]+")) { match ->
+                        match.value.substringBefore('?').substringBefore('#')
+                    }
+                    .take(64 * 1024)
+                append(context, "${timestamp.get().format(Date())}  FATAL thread=${thread.name}\n$stack\n")
+            }
         }
     }
 
