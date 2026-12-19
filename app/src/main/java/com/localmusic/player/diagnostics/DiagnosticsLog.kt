@@ -32,6 +32,7 @@ object DiagnosticsLog {
     }
     @Volatile private var appContext: Context? = null
     @Volatile private var previousHandler: Thread.UncaughtExceptionHandler? = null
+    @Volatile private var writeFailed: Boolean = false
     private val timestamp = ThreadLocal.withInitial {
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ", Locale.US)
     }
@@ -63,6 +64,7 @@ object DiagnosticsLog {
         logFile(context).let { it.exists() && it.length() > 0L }
 
     fun fileInfo(context: Context): String {
+        if (writeFailed) return "Could not save diagnostic log"
         val file = logFile(context)
         return if (file.exists() && file.length() > 0L) {
             "Saved log · ${file.length() / 1024L} KB"
@@ -103,6 +105,10 @@ object DiagnosticsLog {
                 if (generation.get() != acceptedGeneration || !isEnabled(application)) return@synchronized
                 runCatching {
                     appendLocked(application, "${timestamp.get().format(Date())}  $safeEvent\n")
+                }.onSuccess {
+                    writeFailed = false
+                }.onFailure {
+                    writeFailed = true
                 }
             }
         }
@@ -160,7 +166,7 @@ object DiagnosticsLog {
     private val crashHandler = Thread.UncaughtExceptionHandler { thread, error ->
         appContext?.let { appendCrash(it, thread, error) }
         val delegate = previousHandler
-        if (delegate != null && delegate !== crashHandler) {
+        if (delegate != null) {
             delegate.uncaughtException(thread, error)
         } else {
             Process.killProcess(Process.myPid())
