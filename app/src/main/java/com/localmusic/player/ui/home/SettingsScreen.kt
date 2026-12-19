@@ -1,6 +1,7 @@
 package com.localmusic.player.ui.home
 
 import android.os.Build
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Folder
@@ -48,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -57,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.localmusic.player.BuildConfig
 import com.localmusic.player.domain.model.LibraryFilter
 import com.localmusic.player.domain.model.SortOrder
+import com.localmusic.player.diagnostics.DiagnosticsLog
 import com.localmusic.player.playback.CrossfadeSettings
 import com.localmusic.player.ui.theme.AppThemeMode
 import com.localmusic.player.ui.theme.Spacing
@@ -67,7 +71,7 @@ private enum class SettingsPage(val title: String, val icon: ImageVector, val pa
     Playback("Playback", Icons.Outlined.PlayCircle),
     Library("Library", Icons.Outlined.LibraryMusic),
     Driving("Driving", Icons.Outlined.DirectionsCar),
-    About("About Local Music", Icons.Outlined.Info),
+    About("About Local Music", Icons.Outlined.Info),\n    Diagnostics("Diagnostics", Icons.Outlined.BugReport),
     Folders("Music folders", Icons.Outlined.Folder, Library),
     Devices("Bluetooth devices", Icons.Outlined.Bluetooth, Driving)
 }
@@ -149,7 +153,7 @@ internal fun SettingsContent(uiState: HomeUiState, actions: SettingsFeatureActio
                                     icon = SettingsPage.About.icon
                                 )
                             }
-                            SettingsPage.About -> AboutUpdateSection()
+                            SettingsPage.About -> AboutUpdateSection()\n                            SettingsPage.Diagnostics -> DiagnosticsSettings()
                             SettingsPage.Folders -> MusicFolders(uiState.folderSourceUris, actions.folders)
                             SettingsPage.Devices -> CarAudioDevices(uiState, actions.preferences)
                             else -> Unit
