@@ -31,7 +31,6 @@ class MainActivity : FragmentActivity() {
                 .detectActivityLeaks().detectLeakedClosableObjects().penaltyLog().build())
         }
         super.onCreate(savedInstanceState)
-        com.localmusic.player.diagnostics.DiagnosticsLog.initialize(applicationContext)
         enableEdgeToEdge()
 
         val factory = AppGraph.homeFactory(applicationContext)
