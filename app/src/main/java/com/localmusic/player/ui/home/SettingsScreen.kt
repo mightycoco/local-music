@@ -152,6 +152,12 @@ internal fun SettingsContent(uiState: HomeUiState, actions: SettingsFeatureActio
                                     summary = "Version ${BuildConfig.VERSION_NAME}",
                                     icon = SettingsPage.About.icon
                                 )
+                                SettingsActionRow(
+                                    title = SettingsPage.Diagnostics.title,
+                                    onClick = { selected = SettingsPage.Diagnostics },
+                                    summary = "Optional local event and crash logging",
+                                    icon = SettingsPage.Diagnostics.icon
+                                )
                             }
                             SettingsPage.About -> AboutUpdateSection()
                             SettingsPage.Diagnostics -> DiagnosticsSettings()
