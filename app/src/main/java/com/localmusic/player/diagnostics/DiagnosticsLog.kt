@@ -2,22 +2,34 @@ package com.localmusic.player.diagnostics
 
 import android.content.Context
 import android.content.Intent
+import android.os.Process
+import android.system.Os
 import androidx.core.content.FileProvider
 import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.system.exitProcess
 
 /**
- * Small opt-in diagnostic journal. It deliberately records event names, not media URLs,
- * station metadata, device names, or other user content.
+ * Opt-in diagnostic journal. Only fixed event codes and exception stack frames are persisted;
+ * exception messages, media metadata, URLs, and user content are deliberately excluded.
  */
 object DiagnosticsLog {
     private const val PREFS = "local-music-diagnostics"
     private const val KEY_ENABLED = "logging_enabled"
     private const val FILE_NAME = "diagnostics.log"
     private const val MAX_BYTES = 512 * 1024
+
     private val lock = Any()
+    private val initializationLock = Any()
+    private val generation = AtomicLong()
+    private val writer = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "LocalMusic-Diagnostics").apply { isDaemon = true }
+    }
     @Volatile private var appContext: Context? = null
     @Volatile private var previousHandler: Thread.UncaughtExceptionHandler? = null
     private val timestamp = ThreadLocal.withInitial {
@@ -25,16 +37,13 @@ object DiagnosticsLog {
     }
 
     fun initialize(context: Context) {
-        val application = context.applicationContext
-        val firstInitialization = appContext == null
-        appContext = application
-        synchronized(this) {
-            if (Thread.getDefaultUncaughtExceptionHandler() !== crashHandler) {
-                previousHandler = Thread.getDefaultUncaughtExceptionHandler()
-                Thread.setDefaultUncaughtExceptionHandler(crashHandler)
-            }
+        synchronized(initializationLock) {
+            if (appContext != null) return
+            appContext = context.applicationContext
+            previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler(crashHandler)
         }
-        if (firstInitialization) record("app.process_started")
+        record("app.process_started")
     }
 
     fun isEnabled(context: Context): Boolean =
@@ -42,12 +51,16 @@ object DiagnosticsLog {
             .getBoolean(KEY_ENABLED, false)
 
     fun setEnabled(context: Context, enabled: Boolean) {
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_ENABLED, enabled).apply()
-        if (enabled) record(context, "diagnostics.enabled")
+        val application = context.applicationContext
+        synchronized(lock) {
+            application.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_ENABLED, enabled).apply()
+        }
+        if (enabled) record("diagnostics.enabled")
     }
 
-    fun hasLog(context: Context): Boolean = logFile(context).let { it.exists() && it.length() > 0L }
+    fun hasLog(context: Context): Boolean =
+        logFile(context).let { it.exists() && it.length() > 0L }
 
     fun fileInfo(context: Context): String {
         val file = logFile(context)
@@ -59,7 +72,11 @@ object DiagnosticsLog {
     }
 
     fun clear(context: Context): Boolean = synchronized(lock) {
-        runCatching { logFile(context).delete() || !logFile(context).exists() }.getOrDefault(false)
+        generation.incrementAndGet()
+        runCatching {
+            val file = logFile(context)
+            !file.exists() || file.delete()
+        }.getOrDefault(false)
     }
 
     fun openInEditor(context: Context) {
@@ -78,48 +95,76 @@ object DiagnosticsLog {
     }
 
     fun record(event: String) {
-        appContext?.let { record(it, event) }
-    }
-
-    fun record(context: Context, event: String) {
-        val application = context.applicationContext
-        if (!isEnabled(application)) return
+        val application = appContext ?: return
         val safeEvent = event.replace(Regex("[\\r\\n\\t]"), " ").take(240)
-        append(application, "${timestamp.get().format(Date())}  $safeEvent\n")
-    }
-
-    private fun append(context: Context, content: String) = synchronized(lock) {
-        runCatching {
-            val file = logFile(context)
-            file.parentFile?.mkdirs()
-            file.appendText(content, Charsets.UTF_8)
-            if (file.length() > MAX_BYTES) {
-                val text = file.readText(Charsets.UTF_8)
-                val keepFrom = (text.length - MAX_BYTES).coerceAtLeast(0)
-                val newline = text.indexOf('\n', keepFrom)
-                file.writeText(text.substring(if (newline >= 0) newline + 1 else keepFrom), Charsets.UTF_8)
+        val acceptedGeneration = generation.get()
+        writer.execute {
+            synchronized(lock) {
+                if (generation.get() != acceptedGeneration || !isEnabled(application)) return@synchronized
+                runCatching {
+                    appendLocked(application, "${timestamp.get().format(Date())}  $safeEvent\n")
+                }
             }
         }
     }
 
     private fun appendCrash(context: Context, thread: Thread, error: Throwable) {
         synchronized(lock) {
-            if (!isEnabled(context)) return@synchronized
+            if (!isEnabled(context)) return
             runCatching {
-                val stack = error.stackTraceToString()
-                    .replace(Regex("https?://[^\\s)]+")) { match ->
-                        match.value.substringBefore('?').substringBefore('#')
+                val frames = buildString {
+                    append("FATAL type=").append(error.javaClass.name)
+                    append(" threadId=").append(thread.id).append('\n')
+                    error.stackTrace.take(160).forEach { frame ->
+                        append(" at ").append(frame.className).append('.')
+                            .append(frame.methodName).append('(')
+                            .append(frame.fileName ?: "Unknown Source")
+                            .append(':').append(frame.lineNumber).append(")\n")
                     }
-                    .take(64 * 1024)
-                append(context, "${timestamp.get().format(Date())}  FATAL thread=${thread.name}\n$stack\n")
+                }
+                appendLocked(context, "${timestamp.get().format(Date())}  $frames")
             }
         }
     }
 
-    private fun logFile(context: Context): File = File(context.filesDir, "diagnostics/$FILE_NAME")
+    /** Caller holds [lock]. All truncation is byte-based and replacement is atomic. */
+    private fun appendLocked(context: Context, content: String) {
+        val file = logFile(context)
+        file.parentFile?.mkdirs()
+        FileOutputStream(file, true).use { output ->
+            output.write(content.toByteArray(Charsets.UTF_8))
+            output.fd.sync()
+        }
+        if (file.length() <= MAX_BYTES) return
+
+        val bytes = file.readBytes()
+        var start = (bytes.size - MAX_BYTES).coerceAtLeast(0)
+        while (start < bytes.size && bytes[start] != '\n'.code.toByte()) start++
+        if (start < bytes.size) start++
+        val retained = bytes.copyOfRange(start, bytes.size)
+        val temporary = File(file.parentFile, "$FILE_NAME.tmp")
+        try {
+            FileOutputStream(temporary, false).use { output ->
+                output.write(retained)
+                output.fd.sync()
+            }
+            Os.rename(temporary.absolutePath, file.absolutePath)
+        } finally {
+            if (temporary.exists()) temporary.delete()
+        }
+    }
+
+    private fun logFile(context: Context): File =
+        File(context.applicationContext.filesDir, "diagnostics/$FILE_NAME")
 
     private val crashHandler = Thread.UncaughtExceptionHandler { thread, error ->
         appContext?.let { appendCrash(it, thread, error) }
-        previousHandler?.uncaughtException(thread, error)
+        val delegate = previousHandler
+        if (delegate != null && delegate !== crashHandler) {
+            delegate.uncaughtException(thread, error)
+        } else {
+            Process.killProcess(Process.myPid())
+            exitProcess(10)
+        }
     }
 }
