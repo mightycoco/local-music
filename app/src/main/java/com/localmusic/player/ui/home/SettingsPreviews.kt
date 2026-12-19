@@ -23,6 +23,14 @@ private val previewActions = SettingsFeatureActions(
         setExternalArtworkDownloadEnabled = {},
         setVisualizerPreferred = {}
     ),
+    diagnostics = DiagnosticsActions(
+        isEnabled = { false },
+        hasLog = { true },
+        fileInfo = { "Saved log · 24 KB" },
+        setEnabled = {},
+        open = {},
+        clear = { true }
+    ),
     preferences = PreferenceActions(
         setCrossfadeEnabled = {},
         setCrossfadeDurationSeconds = {},
@@ -77,6 +85,24 @@ private fun SettingsDevicesPreview() {
                     previewActions.preferences
                 )
             }
+        }
+    }
+}
+
+
+@Preview(name = "Diagnostics compact", widthDp = 320, heightDp = 720)
+@Preview(name = "Diagnostics dark", widthDp = 390, heightDp = 920, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Diagnostics expanded", widthDp = 960, heightDp = 640)
+@Preview(name = "Diagnostics large text", widthDp = 360, heightDp = 820, fontScale = 2f)
+@Composable
+private fun SettingsDiagnosticsPreview() {
+    LocalMusicTheme {
+        HomeScaffold(HomeScreenDestination.Settings, navigate = {}, miniPlayer = {}) {
+            SettingsContent(
+                HomeUiState(selectedScreen = HomeScreenDestination.Settings),
+                previewActions,
+                initialPage = SettingsPage.Diagnostics
+            )
         }
     }
 }
