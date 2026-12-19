@@ -65,6 +65,7 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import com.localmusic.player.bluetooth.CarAudioDevice
 import com.localmusic.player.bluetooth.CarModeDetector
 import com.localmusic.player.domain.model.Song
+import com.localmusic.player.diagnostics.DiagnosticsLog
 import com.localmusic.player.playlist.M3uPlaylist
 import com.localmusic.player.playlist.M3uPlaylistCodec
 import com.localmusic.player.ui.theme.Spacing
@@ -430,7 +431,15 @@ fun HomeRoute(viewModel: HomeViewModel, uiState: HomeUiState) {
                             setCarModeManuallyEnabled = viewModel::setCarModeManuallyEnabled,
                             setKeepDisplayOnEnabled = viewModel::setKeepDisplayOnEnabled,
                             setCarDeviceMarked = viewModel::setCarDeviceMarked
-                        )
+                        ),
+                    diagnostics = DiagnosticsActions(
+                        isEnabled = { DiagnosticsLog.isEnabled(context) },
+                        hasLog = { DiagnosticsLog.hasLog(context) },
+                        fileInfo = { DiagnosticsLog.fileInfo(context) },
+                        setEnabled = { DiagnosticsLog.setEnabled(context, it) },
+                        open = { DiagnosticsLog.openInEditor(context) },
+                        clear = { DiagnosticsLog.clear(context) }
+                    )
                 )
         )
 
