@@ -23,12 +23,12 @@
             android:value="com.localmusic.player.cast.LocalMusicCastOptionsProvider" />
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.diagnostics"
+            android:authorities="${applicationId}.updates;${applicationId}.diagnostics"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/diagnostics_file_paths" />
+                android:resource="@xml/shared_file_paths" />
         </provider>
         <activity
             android:name=".MainActivity"
