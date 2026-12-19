@@ -126,7 +126,18 @@ internal data class RadioActions(
 internal data class SettingsFeatureActions(
     val folders: FolderActions,
     val appearance: AppearanceActions,
-    val preferences: PreferenceActions
+    val preferences: PreferenceActions,
+    val diagnostics: DiagnosticsActions
+)
+
+@Immutable
+internal data class DiagnosticsActions(
+    val isEnabled: () -> Boolean,
+    val hasLog: () -> Boolean,
+    val fileInfo: () -> String,
+    val setEnabled: (Boolean) -> Unit,
+    val open: () -> Unit,
+    val clear: () -> Boolean
 )
 
 @Immutable

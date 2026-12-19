@@ -39,6 +39,7 @@ import com.localmusic.player.MainActivity
 import com.localmusic.player.cast.CastPlaybackGate
 import com.localmusic.player.cast.SharedCastPlayback
 import com.localmusic.player.domain.model.RadioStation
+import com.localmusic.player.diagnostics.DiagnosticsLog
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -132,6 +133,7 @@ class LocalMusicPlaybackService : MediaSessionService() {
             onCurrentEngineChanged = { PlaybackVisualizer.currentEngine = it })
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                DiagnosticsLog.record("playback.media_item_transition reason=$reason")
                 historyTracker.onTransition(mediaItem?.mediaId,
                     newVisit = reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
             }
@@ -163,6 +165,7 @@ class LocalMusicPlaybackService : MediaSessionService() {
                     operation(this@LocalMusicPlaybackService)
                     Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 } catch (error: Exception) {
+                    DiagnosticsLog.record("playback.command_failed type=${error.javaClass.simpleName}")
                     val message = error.message ?: "Playback command failed"
                     PlaybackServiceCommands.report(message)
                     Futures.immediateFuture(SessionResult(SessionError.ERROR_UNKNOWN,
@@ -236,6 +239,7 @@ class LocalMusicPlaybackService : MediaSessionService() {
     }
 
     internal fun applyMainCommand(command: (Player) -> Unit) {
+        DiagnosticsLog.record("playback.local_command")
         check(stopPreview()) { "Could not finish stopping radio preview" }
         val route = cast.gate.state.value
         if ((!route.blocksLocalStart || route.allowExistingLocalFallback) && !previewBlocked) {
@@ -245,6 +249,7 @@ class LocalMusicPlaybackService : MediaSessionService() {
     }
 
     internal fun startPreview(owner: String, station: RadioStation) {
+        DiagnosticsLog.record("radio.preview_start_requested")
         if (cast.gate.state.value.blocksPreview) {
             RadioPreviewEvents.state.value = RadioPreviewState(owner, error = "Stop casting to preview radio.")
             return
@@ -287,6 +292,7 @@ class LocalMusicPlaybackService : MediaSessionService() {
 
     private fun applyCastState(state: CastPlaybackGate.State) {
         if (destroyed) return
+        DiagnosticsLog.record("cast.gate_state phase=${state.phase} handoff_complete=${state.localHandoffComplete} handoff_failed=${state.handoffFailed}")
         player.setCrossfadeSuppressed(state.blocksPreview)
         if (state.blocksPreview) {
             PlaybackServiceCommands.pending.invalidate()

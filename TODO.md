@@ -13,6 +13,18 @@
 - [x] Add What's new and GitHub update/install actions in About, with Markdown notes and system installation permission handling.
 - [ ] Validate an end-to-end signed GitHub APK update on a device, including denied/granted install permission and installer cancellation.
 
+## Persistent diagnostics
+
+- [x] Add opt-in, app-private diagnostic logging with a bounded UTF-8 journal.
+- [x] Initialize crash capture at process startup so playback-service-only process starts are covered.
+- [x] Keep ordinary journal writes off the playback and UI threads.
+- [x] Serialize enable/disable, writes, and deletion; invalidate queued writes when deleting.
+- [x] Redact crash data by excluding exception messages and recording stack frames only.
+- [x] Expose open/delete actions through Settings callbacks, with live status refresh and visible operation errors.
+- [x] Add compact, expanded, dark, and large-text Settings previews.
+- [ ] Validate diagnostics logging, crash capture, FileProvider opening, and deletion on a physical Android device.
+- [ ] Add automated tests for byte-limit rollover, concurrent disable/delete, and crash-data redaction.
+
 ## Repository audit fixes
 
 - [x] Batch large playlist/queue SQL lookups and stream full-library exports independently of Paging.

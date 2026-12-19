@@ -30,6 +30,7 @@ This repository currently contains a buildable local-playback foundation and sel
 - Google Cast device discovery from Now Playing for eligible HTTP(S) radio streams.
 - Saved System, Light, and Dark themes, with optional wallpaper colors on Android 12 and later.
 - Unit, repository, playlist persistence, artwork-cache, and settings serialization tests.
+- Optional, size-limited on-device diagnostic journal for playback, radio, Cast and fatal crash events. Logs are opt-in, private to app storage, and can be opened in an external text editor or deleted from Settings even when logging is disabled.
 
 ## Build From VS Code
 
@@ -142,7 +143,7 @@ When updating verification metadata, validate without signing credentials using 
 
 ## Development Notes
 
-Settings groups appearance, playback, library, and driving preferences. On wider windows, choose a category on the left. Open **Music folders** to manage additional sources or **Bluetooth devices** to set up automatic car mode.
+Settings groups appearance, playback, library, driving, diagnostics, and app information. Diagnostics logging is off by default; Settings → Diagnostics can enable it, open the saved log in an external text editor, or delete it regardless of the logging toggle. On wider windows, choose a category on the left. Open **Music folders** to manage additional sources or **Bluetooth devices** to set up automatic car mode.
 
 Settings → Playback provides **Crossfade between songs** and a **0–30 second** duration slider. Crossfade starts disabled, remembers a default duration of 5 seconds, and applies only to automatic transitions between eligible local songs. Manual selection, seeking, radio streams, previews, and casting do not crossfade. A duration of 0 keeps ordinary sequential playback.
 
