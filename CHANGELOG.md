@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0 (minor release)
+
+- Add opt\-in persistent diagnostics and crash logs \(\#11\) (c45c7cd)
+
 ## Unreleased
 
 - Add opt-in persistent diagnostics with process-wide crash capture, asynchronous bounded journal writes, safer crash-data redaction, and Settings controls for opening or deleting saved logs.
