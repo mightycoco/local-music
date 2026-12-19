@@ -82,7 +82,6 @@ class LocalMusicPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        DiagnosticsLog.initialize(applicationContext)
         val application = applicationContext
         historyScope.launch {
             try {
