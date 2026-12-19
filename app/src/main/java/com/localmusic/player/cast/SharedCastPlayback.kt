@@ -27,6 +27,7 @@ internal class SharedCastPlayback(
     /** Called when the Cast route UI is first used, before a session can be selected. */
     fun ensureSessionObservation() {
         if (controller != null) return
+        com.localmusic.player.diagnostics.DiagnosticsLog.record("cast.session_observation_requested")
         controller = createController(gate, mutableState).also { owned ->
             preparedSong?.let(owned::prepare)
         }
@@ -55,19 +56,23 @@ internal class SharedCastPlayback(
         override fun prepare(song: Song?) {
             if (closed) return
             preparedSong = song
+            com.localmusic.player.diagnostics.DiagnosticsLog.record("cast.prepare_requested")
             controller?.prepare(song)
         }
 
         override fun play() {
-            if (!closed) {\n                com.localmusic.player.diagnostics.DiagnosticsLog.record("cast.play_requested")\n                controller?.play()\n            }
+            if (!closed) {\n                com.localmusic.player.diagnostics.DiagnosticsLog.record("cast.play_requested")
+                controller?.play()\n            }
         }
 
         override fun pause() {
-            if (!closed) {\n                com.localmusic.player.diagnostics.DiagnosticsLog.record("cast.pause_requested")\n                controller?.pause()\n            }
+            if (!closed) {\n                com.localmusic.player.diagnostics.DiagnosticsLog.record("cast.pause_requested")
+                controller?.pause()\n            }
         }
 
         override fun stopAndDisconnect() {
             if (closed) return
+            com.localmusic.player.diagnostics.DiagnosticsLog.record("cast.stop_and_disconnect_requested")
             if (controller == null && gate.needsReconciliation) ensureSessionObservation()
             controller?.stopAndDisconnect()
         }
