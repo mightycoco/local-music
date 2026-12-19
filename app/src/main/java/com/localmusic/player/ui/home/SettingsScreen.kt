@@ -40,6 +40,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,7 +50,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -59,13 +59,13 @@ import androidx.compose.ui.unit.dp
 import com.localmusic.player.BuildConfig
 import com.localmusic.player.domain.model.LibraryFilter
 import com.localmusic.player.domain.model.SortOrder
-import com.localmusic.player.diagnostics.DiagnosticsLog
 import com.localmusic.player.playback.CrossfadeSettings
 import com.localmusic.player.ui.theme.AppThemeMode
 import com.localmusic.player.ui.theme.Spacing
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
-private enum class SettingsPage(val title: String, val icon: ImageVector, val parent: SettingsPage? = null) {
+internal enum class SettingsPage(val title: String, val icon: ImageVector, val parent: SettingsPage? = null) {
     Appearance("Appearance", Icons.Outlined.Palette),
     Playback("Playback", Icons.Outlined.PlayCircle),
     Library("Library", Icons.Outlined.LibraryMusic),
@@ -77,8 +77,12 @@ private enum class SettingsPage(val title: String, val icon: ImageVector, val pa
 }
 
 @Composable
-internal fun SettingsContent(uiState: HomeUiState, actions: SettingsFeatureActions) {
-    var selected by rememberSaveable { mutableStateOf(SettingsPage.Appearance) }
+internal fun SettingsContent(
+    uiState: HomeUiState,
+    actions: SettingsFeatureActions,
+    initialPage: SettingsPage = SettingsPage.Appearance
+) {
+    var selected by rememberSaveable { mutableStateOf(initialPage) }
     val pages = rememberSaveableStateHolder()
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         // Measure the available area after the navigation rail and page margins.
@@ -160,7 +164,7 @@ internal fun SettingsContent(uiState: HomeUiState, actions: SettingsFeatureActio
                                 )
                             }
                             SettingsPage.About -> AboutUpdateSection()
-                            SettingsPage.Diagnostics -> DiagnosticsSettings()
+                            SettingsPage.Diagnostics -> DiagnosticsSettings(actions.diagnostics)
                             SettingsPage.Folders -> MusicFolders(uiState.folderSourceUris, actions.folders)
                             SettingsPage.Devices -> CarAudioDevices(uiState, actions.preferences)
                             else -> Unit
@@ -236,16 +240,24 @@ private fun AppearanceSettings(uiState: HomeUiState, actions: AppearanceActions)
 }
 
 @Composable
-private fun DiagnosticsSettings() {
-    val context = LocalContext.current
-    var enabled by rememberSaveable { mutableStateOf(DiagnosticsLog.isEnabled(context)) }
-    var hasLog by rememberSaveable { mutableStateOf(DiagnosticsLog.hasLog(context)) }
-    var fileInfo by rememberSaveable { mutableStateOf(DiagnosticsLog.fileInfo(context)) }
+private fun DiagnosticsSettings(actions: DiagnosticsActions) {
+    var enabled by rememberSaveable { mutableStateOf(actions.isEnabled()) }
+    var hasLog by rememberSaveable { mutableStateOf(actions.hasLog()) }
+    var fileInfo by rememberSaveable { mutableStateOf(actions.fileInfo()) }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
+    var operationError by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun refresh() {
-        hasLog = DiagnosticsLog.hasLog(context)
-        fileInfo = DiagnosticsLog.fileInfo(context)
+        enabled = actions.isEnabled()
+        hasLog = actions.hasLog()
+        fileInfo = actions.fileInfo()
+    }
+
+    LaunchedEffect(actions) {
+        while (true) {
+            refresh()
+            delay(1_000)
+        }
     }
 
     SettingsGroup(SettingsPage.Diagnostics.title) {
@@ -253,21 +265,33 @@ private fun DiagnosticsSettings() {
             title = "Save diagnostic logs",
             checked = enabled,
             onCheckedChange = {
-                DiagnosticsLog.setEnabled(context, it)
-                enabled = it
+                actions.setEnabled(it)
+                operationError = null
                 refresh()
             },
             summary = "Stores recent playback, Cast and crash events on this device. Logging is off by default."
         )
         SettingsRow("Diagnostic log", summary = fileInfo) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.related)) {
-                TextButton(enabled = hasLog, onClick = { runCatching { DiagnosticsLog.openInEditor(context) } }) {
-                    Text("Open")
-                }
+                TextButton(
+                    enabled = hasLog,
+                    onClick = {
+                        runCatching { actions.open() }
+                            .onFailure { operationError = it.message ?: "Could not open the diagnostic log." }
+                    }
+                ) { Text("Open") }
                 TextButton(enabled = hasLog, onClick = { confirmClear = true }) {
                     Text("Delete")
                 }
             }
+        }
+        operationError?.let { message ->
+            Text(
+                message,
+                modifier = Modifier.padding(horizontal = Spacing.page),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error
+            )
         }
         Text(
             "Logs stay on this device. Media URLs, station names and device names are not recorded. " +
@@ -284,7 +308,11 @@ private fun DiagnosticsSettings() {
             action = "Delete",
             onDismiss = { confirmClear = false },
             onConfirm = {
-                DiagnosticsLog.clear(context)
+                if (!actions.clear()) {
+                    operationError = "Could not delete the diagnostic log. Check available device storage and try again."
+                } else {
+                    operationError = null
+                }
                 confirmClear = false
                 refresh()
             }
