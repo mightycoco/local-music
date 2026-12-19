@@ -24,6 +24,10 @@ flowchart LR
 - `playback` owns Media3 session and player coordination.
 - `artwork`, `bluetooth`, `search`, and `util` contain focused feature services.
 
+## Diagnostics journal
+
+`LocalMusicApplication` installs the process-wide uncaught-exception handler before an Activity or playback Service is created. `DiagnosticsLog` defaults to disabled, queues ordinary event writes on a dedicated single-thread executor, serializes preference checks and file operations, and stores the bounded UTF-8 journal under app-private files. A generation token invalidates queued writes when the user clears the log. Size rollover writes and syncs a temporary file before atomically replacing the journal. Crash capture is synchronous and stores exception types plus stack frames only, deliberately omitting exception messages and user/media content. Settings receives diagnostics through immutable callbacks; it does not access the storage singleton directly. The FileProvider exposes only the diagnostics directory as read-only content.
+
 ## Initial Decisions
 
 - ViewModels call repository/controller interfaces directly for ordinary operations and use cases for import/export or station-saving behavior. UI never accesses MediaStore or Room directly.
