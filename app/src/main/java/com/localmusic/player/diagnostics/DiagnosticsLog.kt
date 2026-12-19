@@ -26,6 +26,7 @@ object DiagnosticsLog {
 
     fun initialize(context: Context) {
         val application = context.applicationContext
+        val firstInitialization = appContext == null
         appContext = application
         synchronized(this) {
             if (Thread.getDefaultUncaughtExceptionHandler() !== crashHandler) {
@@ -33,7 +34,7 @@ object DiagnosticsLog {
                 Thread.setDefaultUncaughtExceptionHandler(crashHandler)
             }
         }
-        record("app.started")
+        if (firstInitialization) record("app.process_started")
     }
 
     fun isEnabled(context: Context): Boolean =
