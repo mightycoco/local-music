@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add opt-in persistent diagnostics with process-wide crash capture, asynchronous bounded journal writes, safer crash-data redaction, and Settings controls for opening or deleting saved logs.
+- Fix duplicate FileProvider registration and initialize diagnostics before Activity or playback Service startup.
+
 ## 0.8.0 (minor release)
 
 - fix: release local playback after failed Cast connection attempts (d49c0bf)
