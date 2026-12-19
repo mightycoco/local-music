@@ -61,13 +61,17 @@ internal class SharedCastPlayback(
         }
 
         override fun play() {
-            if (!closed) {\n                com.localmusic.player.diagnostics.DiagnosticsLog.record("cast.play_requested")
-                controller?.play()\n            }
+            if (!closed) {
+                com.localmusic.player.diagnostics.DiagnosticsLog.record("cast.play_requested")
+                controller?.play()
+            }
         }
 
         override fun pause() {
-            if (!closed) {\n                com.localmusic.player.diagnostics.DiagnosticsLog.record("cast.pause_requested")
-                controller?.pause()\n            }
+            if (!closed) {
+                com.localmusic.player.diagnostics.DiagnosticsLog.record("cast.pause_requested")
+                controller?.pause()
+            }
         }
 
         override fun stopAndDisconnect() {
