@@ -21,6 +21,9 @@ internal class CastPlaybackGate(private val marker: CastSessionMarker = MemoryCa
     ) {
         val blocksPreview: Boolean get() = phase != Phase.None
         val blocksLocalStart: Boolean get() = phase != Phase.None
+        /** Local engines are released only after the receiver is ready, once per handoff. */
+        val requiresLocalHandoff: Boolean
+            get() = phase == Phase.Remote && !localHandoffComplete && !handoffFailed
     }
 
     private var terminationUnconfirmed = marker.read()
