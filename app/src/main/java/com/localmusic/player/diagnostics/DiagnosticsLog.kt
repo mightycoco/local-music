@@ -15,8 +15,8 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.system.exitProcess
 
 /**
- * Opt-in diagnostic journal. Only fixed event codes and exception stack frames are persisted;
- * exception messages, media metadata, URLs, and user content are deliberately excluded.
+ * Opt-in diagnostic journal. Exception messages are included only after URI redaction;
+ * media metadata, URLs, and user content are deliberately excluded.
  */
 object DiagnosticsLog {
     private const val PREFS = "local-music-diagnostics"
@@ -96,6 +96,19 @@ object DiagnosticsLog {
         context.startActivity(Intent.createChooser(intent, "Open diagnostic log"))
     }
 
+    /** Record a bounded failure summary without persisting stream URLs or content URIs. */
+    fun recordFailure(event: String, error: Throwable) {
+        val causeType = error.cause?.javaClass?.simpleName?.take(80) ?: "none"
+        record("$event type=${error.javaClass.simpleName.take(80)} cause=$causeType message=${safeExceptionMessage(error)}")
+    }
+
+    private fun safeExceptionMessage(error: Throwable): String =
+        error.message.orEmpty()
+            .replace(Regex("(?i)\\b(?:https?|content|file)://[^\\s)]+"), "<redacted-uri>")
+            .replace(Regex("[\\r\\n\\t]"), " ")
+            .take(180)
+            .ifBlank { "<no-message>" }
+
     fun record(event: String) {
         val application = appContext ?: return
         val safeEvent = event.replace(Regex("[\\r\\n\\t]"), " ").take(240)
@@ -120,6 +133,11 @@ object DiagnosticsLog {
             runCatching {
                 val frames = buildString {
                     append("FATAL type=").append(error.javaClass.name)
+                    append(" message=").append(safeExceptionMessage(error))
+                    error.cause?.let { cause ->
+                        append(" cause=").append(cause.javaClass.name)
+                        append(" cause_message=").append(safeExceptionMessage(cause))
+                    }
                     append(" threadId=").append(thread.id).append('\n')
                     error.stackTrace.take(160).forEach { frame ->
                         append(" at ").append(frame.className).append('.')
