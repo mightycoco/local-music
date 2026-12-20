@@ -298,14 +298,29 @@ class LocalMusicPlaybackService : MediaSessionService() {
             PlaybackServiceCommands.pending.invalidate()
             stopPreview()
             if (!state.allowExistingLocalFallback) {
+                // Keep local playback gated while ownership is unresolved, but do not
+                // tear down engines until the receiver has actually taken ownership.
                 player.setLocalPlaybackAllowed(false)
+            }
+            if (state.requiresLocalHandoff) {
                 val started = SystemClock.elapsedRealtime()
-                val stopped = player.stopAndReleaseEngines() && SystemClock.elapsedRealtime() - started <= 2_000
-                abandonFocus()
-                if (state.phase == CastPlaybackGate.Phase.Remote && !state.localHandoffComplete && !state.handoffFailed) {
-                    if (stopped) cast.acknowledgeLocalStopped(state.generation)
-                    else cast.localStopFailed(state.generation, "Could not finish stopping local playback")
+                val stopped = try {
+                    player.stopAndReleaseEngines() && SystemClock.elapsedRealtime() - started <= 2_000
+                } catch (error: Exception) {
+                    // A receiver-ready callback must not crash the whole media service.
+                    // Keep the durable Cast ownership marker and fail closed instead.
+                    DiagnosticsLog.recordFailure("cast.local_handoff_exception", error)
+                    // If the release barrier itself threw, make a best-effort pause before
+                    // retaining the fail-closed Cast ownership state.
+                    runCatching { player.pause() }
+                    false
+                } finally {
+                    runCatching { abandonFocus() }.onFailure { error ->
+                        DiagnosticsLog.recordFailure("cast.local_handoff_focus_cleanup_exception", error)
+                    }
                 }
+                if (stopped) cast.acknowledgeLocalStopped(state.generation)
+                else cast.localStopFailed(state.generation, "Could not finish stopping local playback")
             }
         } else if (previewOwner == null && !previewBlocked) player.setLocalPlaybackAllowed(true)
     }

@@ -19,11 +19,12 @@
 - [x] Initialize crash capture at process startup so playback-service-only process starts are covered.
 - [x] Keep ordinary journal writes off the playback and UI threads.
 - [x] Serialize enable/disable, writes, and deletion; invalidate queued writes when deleting.
-- [x] Redact crash data by excluding exception messages and recording stack frames only.
+- [x] Record bounded exception summaries with URI and absolute-path redaction alongside crash stack frames.
 - [x] Expose open/delete actions through Settings callbacks, with live status refresh and visible operation errors.
 - [x] Add compact, expanded, dark, and large-text Settings previews.
 - [ ] Validate diagnostics logging, crash capture, FileProvider opening, and deletion on a physical Android device.
-- [ ] Add automated tests for byte-limit rollover, concurrent disable/delete, and crash-data redaction.
+- [x] Add automated tests for URI and absolute-path redaction.
+- [ ] Add automated tests for byte-limit rollover and concurrent disable/delete.
 
 ## Repository audit fixes
 

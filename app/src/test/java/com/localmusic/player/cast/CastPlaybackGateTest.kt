@@ -83,13 +83,29 @@ class CastPlaybackGateTest {
         assertTrue(gate.state.value.blocksLocalStart)
     }
 
+    @Test fun pendingLocalHandoffIsRequiredOnlyOnceAndOnlyAfterReceiverReady() {
+        val gate = CastPlaybackGate()
+        assertFalse(gate.state.value.requiresLocalHandoff)
+        gate.sessionConnecting()
+        val generation = gate.requesting(song)
+        assertFalse(gate.state.value.requiresLocalHandoff)
+        gate.receiverReady(generation, song.id, song.uri)
+        assertTrue(gate.state.value.requiresLocalHandoff)
+        assertTrue(gate.acknowledgeLocalStopped(generation))
+        assertFalse(gate.state.value.requiresLocalHandoff)
+        gate.sessionEnded()
+        assertFalse(gate.state.value.requiresLocalHandoff)
+    }
+
     @Test fun failedLocalStopCannotBeOverriddenByRepeatedReceiverStatus() {
         val gate = CastPlaybackGate()
         gate.sessionConnecting()
         val generation = gate.requesting(song)
         gate.receiverReady(generation, song.id, song.uri)
         assertTrue(gate.localStopFailed(generation, "Main player did not stop"))
+        assertFalse(gate.state.value.requiresLocalHandoff)
         gate.receiverReady(generation, song.id, song.uri)
+        assertFalse(gate.state.value.requiresLocalHandoff)
         assertFalse(gate.acknowledgeLocalStopped(generation))
         assertEquals(CastPlaybackGate.Phase.Uncertain, gate.state.value.phase)
         assertTrue(gate.state.value.handoffFailed)
