@@ -7,6 +7,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.view.doOnAttach
 import androidx.mediarouter.app.MediaRouteButton
+import androidx.mediarouter.media.MediaRouter
 import com.google.android.gms.cast.CastStatusCodes
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
@@ -27,10 +28,11 @@ import java.util.concurrent.Executors
 /** Google SDK calls and callbacks stay on the main thread. */
 internal class GoogleCastConnection(context: Context) : CastConnection {
     private var sessionManager: SessionManager? = null
+    private var mediaRouter: MediaRouter? = null
     private var activeSession: CastSession? = null
     private var activeMedia: GoogleCastMediaConnection? = null
     private var ending = false
-    // Set only for an explicit Stop casting action, including the framework dialog.
+    // Set only by an explicit app or MediaRouter "Stop casting" action.
     private var terminationRequested = false
     private var closed = false
 
@@ -54,6 +56,16 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
             return activeMedia
         }
 
+    private val mediaRouterCallback = object : MediaRouter.Callback() {
+        override fun onRouteUnselected(router: MediaRouter, route: MediaRouter.RouteInfo, reason: Int) {
+            if (closed || activeSession == null) return
+            if (reason == MediaRouter.UNSELECT_REASON_STOPPED) {
+                // The framework Cast dialog reports the user's Stop casting action here.
+                terminationRequested = true
+            }
+        }
+    }
+
     private val sessionListener = object : SessionManagerListener<CastSession> {
         override fun onSessionStarting(session: CastSession) {
             beginSession(session)
@@ -69,17 +81,14 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
 
         override fun onSessionEnding(session: CastSession) {
             if (closed || session !== activeSession) return
+            // This callback also occurs for involuntary/unconfirmed termination.
+            // It is not proof that the user explicitly chose Stop casting.
             ending = true
-            terminationRequested = true
             detachMedia()
             listener?.onEnding()
         }
 
         override fun onSessionEnded(session: CastSession, error: Int) {
-            // A non-zero result can accompany an intentional Stop casting operation.
-            // onSessionEnding is the authoritative indication that termination was requested;
-            // once onSessionEnded arrives, the session no longer owns playback regardless of
-            // the completion status. Unexpected endings still fail closed.
             if (isConfirmedCastSessionEnd(terminationRequested, error)) sessionDisconnected(session)
             else sessionFailed(session, "Cast session ended unexpectedly", error)
         }
@@ -107,8 +116,13 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
                 .addOnSuccessListener { castContext ->
                     if (!closed) {
                         val manager = castContext.sessionManager
+                        val router = MediaRouter.getInstance(context.applicationContext)
                         sessionManager = manager
+                        mediaRouter = router
                         activeSession = manager.currentCastSession
+                        // Observe the reason supplied by the standard Cast dialog. Only
+                        // UNSELECT_REASON_STOPPED represents an explicit user stop.
+                        router.addCallback(castContext.mergedSelector, mediaRouterCallback)
                         manager.addSessionManagerListener(sessionListener, CastSession::class.java)
                         // Restore receiver ownership even when the app starts with an active session.
                         if (ending && activeSession != null) manager.endCurrentSession(true)
@@ -152,6 +166,8 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
         listener = null
         detachMedia()
         sessionManager?.removeSessionManagerListener(sessionListener, CastSession::class.java)
+        mediaRouter?.removeCallback(mediaRouterCallback)
+        mediaRouter = null
         sessionManager = null
         activeSession = null
     }
