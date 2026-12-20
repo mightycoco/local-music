@@ -310,6 +310,9 @@ class LocalMusicPlaybackService : MediaSessionService() {
                     // A receiver-ready callback must not crash the whole media service.
                     // Keep the durable Cast ownership marker and fail closed instead.
                     DiagnosticsLog.recordFailure("cast.local_handoff_exception", error)
+                    // If the release barrier itself threw, make a best-effort pause before
+                    // retaining the fail-closed Cast ownership state.
+                    runCatching { player.pause() }
                     false
                 } finally {
                     abandonFocus()
