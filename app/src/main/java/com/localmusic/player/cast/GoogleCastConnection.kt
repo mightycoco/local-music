@@ -59,7 +59,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
     private val mediaRouterCallback = object : MediaRouter.Callback() {
         override fun onRouteUnselected(router: MediaRouter, route: MediaRouter.RouteInfo, reason: Int) {
             if (closed || activeSession == null) return
-            if (reason == MediaRouter.UNSELECT_REASON_STOPPED) {
+            if (isExplicitCastStopReason(reason)) {
                 // The framework Cast dialog reports the user's Stop casting action here.
                 terminationRequested = true
             }
@@ -308,6 +308,9 @@ private fun Song.toMediaInfo(): MediaInfo {
         .setMetadata(metadata)
         .build()
 }
+
+internal fun isExplicitCastStopReason(reason: Int): Boolean =
+    reason == MediaRouter.UNSELECT_REASON_STOPPED
 
 internal fun isConfirmedCastSessionEnd(terminationRequested: Boolean, errorCode: Int): Boolean =
     terminationRequested || errorCode == 0
