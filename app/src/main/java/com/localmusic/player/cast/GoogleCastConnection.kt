@@ -30,6 +30,8 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
     private var activeSession: CastSession? = null
     private var activeMedia: GoogleCastMediaConnection? = null
     private var ending = false
+    // Set only for an explicit Stop casting action, including the framework dialog.
+    private var terminationRequested = false
     private var closed = false
 
     override var listener: CastConnection.Listener? = null
@@ -68,12 +70,17 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
         override fun onSessionEnding(session: CastSession) {
             if (closed || session !== activeSession) return
             ending = true
+            terminationRequested = true
             detachMedia()
             listener?.onEnding()
         }
 
         override fun onSessionEnded(session: CastSession, error: Int) {
-            if (error == 0) sessionDisconnected(session)
+            // A non-zero result can accompany an intentional Stop casting operation.
+            // onSessionEnding is the authoritative indication that termination was requested;
+            // once onSessionEnded arrives, the session no longer owns playback regardless of
+            // the completion status. Unexpected endings still fail closed.
+            if (isConfirmedCastSessionEnd(terminationRequested, error)) sessionDisconnected(session)
             else sessionFailed(session, "Cast session ended unexpectedly", error)
         }
 
@@ -109,6 +116,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
                         else if (activeSession != null) listener?.onConnecting()
                         else {
                             ending = false
+                            terminationRequested = false
                             listener?.onDisconnected()
                         }
                     }
@@ -123,6 +131,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
     override fun endSession() {
         if (closed) return
         ending = true
+        terminationRequested = true
         detachMedia()
         // Ending the receiver application stops its audio too. Sending media STOP and
         // immediately disconnecting would race that asynchronous media command.
@@ -131,6 +140,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
             else {
                 activeSession = null
                 ending = false
+                terminationRequested = false
                 listener?.onDisconnected()
             }
         }
@@ -151,6 +161,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
         detachMedia()
         activeSession = session
         ending = false
+        terminationRequested = false
         listener?.onConnecting()
     }
 
@@ -178,6 +189,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
         detachMedia()
         activeSession = null
         ending = false
+        terminationRequested = false
         listener?.onDisconnected()
     }
 
@@ -280,6 +292,9 @@ private fun Song.toMediaInfo(): MediaInfo {
         .setMetadata(metadata)
         .build()
 }
+
+internal fun isConfirmedCastSessionEnd(terminationRequested: Boolean, errorCode: Int): Boolean =
+    terminationRequested || errorCode == 0
 
 private const val LOG_TAG = "LocalMusicCast"
 private val CAST_INITIALIZER = Executors.newSingleThreadExecutor { runnable ->
