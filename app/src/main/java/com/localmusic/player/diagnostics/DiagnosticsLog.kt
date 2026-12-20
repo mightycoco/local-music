@@ -15,8 +15,8 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.system.exitProcess
 
 /**
- * Opt-in diagnostic journal. Exception messages are included only after URI redaction;
- * media metadata, URLs, and user content are deliberately excluded.
+ * Opt-in diagnostic journal. Exception messages are bounded and common URI forms are redacted.
+ * Event names and values must not include media metadata or user content.
  */
 object DiagnosticsLog {
     private const val PREFS = "local-music-diagnostics"
