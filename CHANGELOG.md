@@ -6,7 +6,8 @@
 
 ## Unreleased
 
-- Add opt-in persistent diagnostics with process-wide crash capture, asynchronous bounded journal writes, safer crash-data redaction, and Settings controls for opening or deleting saved logs.
+- Harden Google Cast handoff recovery by releasing local engines only after receiver readiness and containing failed stop/focus-cleanup operations.
+- Add bounded exception details to opt-in diagnostics with URI and absolute filesystem path redaction.
 - Fix duplicate FileProvider registration and initialize diagnostics before Activity or playback Service startup.
 
 ## 0.8.0 (minor release)
