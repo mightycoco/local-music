@@ -315,7 +315,9 @@ class LocalMusicPlaybackService : MediaSessionService() {
                     runCatching { player.pause() }
                     false
                 } finally {
-                    abandonFocus()
+                    runCatching { abandonFocus() }.onFailure { error ->
+                        DiagnosticsLog.recordFailure("cast.local_handoff_focus_cleanup_exception", error)
+                    }
                 }
                 if (stopped) cast.acknowledgeLocalStopped(state.generation)
                 else cast.localStopFailed(state.generation, "Could not finish stopping local playback")
