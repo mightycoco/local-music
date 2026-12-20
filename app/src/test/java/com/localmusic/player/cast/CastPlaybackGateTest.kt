@@ -9,6 +9,16 @@ class CastPlaybackGateTest {
     private val song = Song("radio", title = "Radio", artist = "", album = "", durationMillis = 0,
         dateAddedEpochSeconds = 0, folderName = "", uri = "https://example.com/live", source = SongSource.STREAM)
 
+    @Test fun explicitStopConfirmsSessionEndEvenWhenSdkReportsNonZeroStatus() {
+        assertTrue(isConfirmedCastSessionEnd(terminationRequested = true, errorCode = 15))
+        assertTrue(isConfirmedCastSessionEnd(terminationRequested = true, errorCode = 0))
+    }
+
+    @Test fun unexpectedSessionEndWithErrorRemainsUnconfirmed() {
+        assertFalse(isConfirmedCastSessionEnd(terminationRequested = false, errorCode = 15))
+        assertTrue(isConfirmedCastSessionEnd(terminationRequested = false, errorCode = 0))
+    }
+
     @Test fun connectionKeepsOnlyExistingFallbackUntilMatchingReceiverIsReadyAndStopIsAcknowledged() {
         val marker = MemoryCastSessionMarker()
         val gate = CastPlaybackGate(marker)
