@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0 (minor release)
+
+- Harden Cast handoff crash recovery (8345857)
+
 ## 0.9.0 (minor release)
 
 - Add opt\-in persistent diagnostics and crash logs \(\#11\) (c45c7cd)
