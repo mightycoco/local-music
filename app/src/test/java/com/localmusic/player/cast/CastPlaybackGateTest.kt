@@ -1,5 +1,6 @@
 package com.localmusic.player.cast
 
+import androidx.mediarouter.media.MediaRouter
 import com.localmusic.player.domain.model.Song
 import com.localmusic.player.domain.model.SongSource
 import org.junit.Assert.*
@@ -14,9 +15,17 @@ class CastPlaybackGateTest {
         assertTrue(isConfirmedCastSessionEnd(terminationRequested = true, errorCode = 0))
     }
 
-    @Test fun unexpectedSessionEndWithErrorRemainsUnconfirmed() {
+    @Test fun frameworkEndingCallbackAloneDoesNotConfirmAnErroredSessionEnd() {
+        // onSessionEnding is also delivered for involuntary termination.
         assertFalse(isConfirmedCastSessionEnd(terminationRequested = false, errorCode = 15))
         assertTrue(isConfirmedCastSessionEnd(terminationRequested = false, errorCode = 0))
+    }
+
+    @Test fun onlyMediaRouterStopReasonMarksAnExplicitUserStop() {
+        assertTrue(isExplicitCastStopReason(MediaRouter.UNSELECT_REASON_STOPPED))
+        assertFalse(isExplicitCastStopReason(MediaRouter.UNSELECT_REASON_DISCONNECTED))
+        assertFalse(isExplicitCastStopReason(MediaRouter.UNSELECT_REASON_ROUTE_CHANGED))
+        assertFalse(isExplicitCastStopReason(MediaRouter.UNSELECT_REASON_UNKNOWN))
     }
 
     @Test fun connectionKeepsOnlyExistingFallbackUntilMatchingReceiverIsReadyAndStopIsAcknowledged() {
