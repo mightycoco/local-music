@@ -122,7 +122,9 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
                         activeSession = manager.currentCastSession
                         // Observe the reason supplied by the standard Cast dialog. Only
                         // UNSELECT_REASON_STOPPED represents an explicit user stop.
-                        router.addCallback(castContext.mergedSelector, mediaRouterCallback)
+                        castContext.mergedSelector?.let { selector ->
+                            router.addCallback(selector, mediaRouterCallback)
+                        }
                         manager.addSessionManagerListener(sessionListener, CastSession::class.java)
                         // Restore receiver ownership even when the app starts with an active session.
                         if (ending && activeSession != null) manager.endCurrentSession(true)
