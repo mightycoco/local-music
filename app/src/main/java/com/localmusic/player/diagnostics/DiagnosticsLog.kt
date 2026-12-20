@@ -103,11 +103,7 @@ object DiagnosticsLog {
     }
 
     private fun safeExceptionMessage(error: Throwable): String =
-        error.message.orEmpty()
-            .replace(Regex("(?i)\\b(?:https?|content|file)://[^\\s)]+"), "<redacted-uri>")
-            .replace(Regex("[\\r\\n\\t]"), " ")
-            .take(180)
-            .ifBlank { "<no-message>" }
+        redactDiagnosticMessage(error.message.orEmpty())
 
     fun record(event: String) {
         val application = appContext ?: return
