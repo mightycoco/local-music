@@ -232,6 +232,8 @@ class CrossfadePlayer(
     override fun getState(): State {
         val engine = current?.player
         val position = savedPosition
+        val playbackState = if (releaseBarrierError != null) Player.STATE_IDLE
+            else engine?.playbackState ?: Player.STATE_IDLE
         val builder = State.Builder()
             .setAvailableCommands(COMMANDS)
             .setPlaylist(cachedTimeline, engine?.currentTracks ?: Tracks.EMPTY, engine?.mediaMetadata)
@@ -240,7 +242,7 @@ class CrossfadePlayer(
             .setContentBufferedPositionMs(PositionSupplier { engine?.bufferedPosition ?: position })
             .setTotalBufferedDurationMs(PositionSupplier { engine?.totalBufferedDuration ?: 0L })
             .setPlayWhenReady(playIntent, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-            .setPlaybackState(if (releaseBarrierError != null) Player.STATE_IDLE else engine?.playbackState ?: Player.STATE_IDLE)
+            .setPlaybackState(playbackState)
             .setPlaybackSuppressionReason(if (focusSuppressed) Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS else Player.PLAYBACK_SUPPRESSION_REASON_NONE)
             .setPlayerError(releaseBarrierError ?: engine?.playerError)
             .setRepeatMode(logicalRepeat)
@@ -249,7 +251,10 @@ class CrossfadePlayer(
             .setAudioAttributes(attributes)
             .setVolume(logicalVolume)
             .setPlaylistMetadata(playlistMetadata)
-            .setIsLoading(engine?.isLoading == true)
+            // ExoPlayer can briefly report isLoading while its state is already IDLE/ENDED
+            // during stop, clear, and handoff transitions. SimpleBasePlayer rejects that
+            // combination, so only expose loading in states where Media3 permits it.
+            .setIsLoading(shouldReportLoading(playbackState, engine?.isLoading == true))
         discontinuityReason?.let {
             builder.setPositionDiscontinuity(it, savedPosition)
             discontinuityReason = null
@@ -799,3 +804,6 @@ class CrossfadePlayer(
         ).build()
     }
 }
+
+internal fun shouldReportLoading(playbackState: Int, isLoading: Boolean): Boolean =
+    isLoading && playbackState != Player.STATE_IDLE && playbackState != Player.STATE_ENDED
