@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.0 (minor release)
+
+- Prevent Media3 crash from stale loading state \(\#14\) (49d550c)
+
 ## 0.10.0 (minor release)
 
 - Harden Cast handoff crash recovery (8345857)
