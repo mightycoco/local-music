@@ -803,8 +803,7 @@ class CrossfadePlayer(
             Player.COMMAND_GET_TRACKS
         ).build()
     }
+}
 
 internal fun shouldReportLoading(playbackState: Int, isLoading: Boolean): Boolean =
     isLoading && playbackState != Player.STATE_IDLE && playbackState != Player.STATE_ENDED
-
-}
