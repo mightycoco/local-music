@@ -33,6 +33,10 @@ internal class SharedCastPlayback(
         }
     }
 
+    fun setVolume(volume: Float) {
+        if (gate.needsReconciliation) controller?.setVolume(volume.coerceIn(0f, 1f))
+    }
+
     fun acknowledgeLocalStopped(generation: Long): Boolean {
         if (!gate.acknowledgeLocalStopped(generation)) return false
         val ownership = gate.state.value
@@ -72,6 +76,10 @@ internal class SharedCastPlayback(
                 com.localmusic.player.diagnostics.DiagnosticsLog.record("cast.pause_requested")
                 controller?.pause()
             }
+        }
+
+        override fun setVolume(volume: Float) {
+            if (!closed) this@SharedCastPlayback.setVolume(volume)
         }
 
         override fun stopAndDisconnect() {
