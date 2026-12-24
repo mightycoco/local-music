@@ -40,6 +40,8 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.localmusic.player.domain.model.Song
+import com.localmusic.player.domain.model.RemoteStreamState
+import com.localmusic.player.cast.SharedCastPlayback
 import com.localmusic.player.ui.theme.Spacing
 import com.localmusic.player.ui.theme.UiAnimationTimings
 import kotlin.math.abs
@@ -75,6 +77,7 @@ internal fun AnimatedNowPlayingArtwork(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onVisualizerEnabledChange: (Boolean) -> Unit,
+    remoteStreamState: RemoteStreamState = RemoteStreamState(),
     modifier: Modifier = Modifier
 ) {
     if (LocalInspectionMode.current) {
@@ -92,9 +95,11 @@ internal fun AnimatedNowPlayingArtwork(
     val audioManager = remember(context) {
         context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
-    val maximumVolume = remember(audioManager) {
+    val isCasting = remoteStreamState.volume != null
+    val localMaximumVolume = remember(audioManager) {
         audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
     }
+    val maximumVolume = if (isCasting) 100 else localMaximumVolume
     var currentVolume by remember(audioManager) {
         mutableStateOf(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC))
     }
@@ -121,11 +126,16 @@ internal fun AnimatedNowPlayingArtwork(
     val renderedCover =
         if (displayedCover.songId == currentCover.songId) currentCover else displayedCover
 
-    DisposableEffect(context, audioManager) {
+    LaunchedEffect(remoteStreamState.volume) {
+        currentVolume = remoteStreamState.volume?.let { (it * 100f).roundToInt() }
+            ?: audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+    }
+
+    DisposableEffect(context, audioManager, isCasting) {
         val volumeObserver =
             object : ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean) {
-                    currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    if (!isCasting) currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
                 }
             }
         context.contentResolver.registerContentObserver(
@@ -160,7 +170,7 @@ internal fun AnimatedNowPlayingArtwork(
 
     BoxWithConstraints(
         modifier =
-            modifier.clipToBounds().pointerInput(song.id, maximumVolume) {
+            modifier.clipToBounds().pointerInput(song.id, maximumVolume, isCasting) {
                 var horizontalDrag = 0f
                 var verticalDrag = 0f
                 var startingVolume = currentVolume
@@ -207,11 +217,15 @@ internal fun AnimatedNowPlayingArtwork(
                                         dragRange = size.height
                                     )
                                 if (requestedVolume != currentVolume) {
-                                    audioManager.setStreamVolume(
-                                        AudioManager.STREAM_MUSIC,
-                                        requestedVolume,
-                                        0
-                                    )
+                                    if (isCasting) {
+                                        SharedCastPlayback.get(context).setVolume(requestedVolume / 100f)
+                                    } else {
+                                        audioManager.setStreamVolume(
+                                            AudioManager.STREAM_MUSIC,
+                                            requestedVolume,
+                                            0
+                                        )
+                                    }
                                     currentVolume = requestedVolume
                                 }
                             }
