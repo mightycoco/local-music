@@ -13,6 +13,9 @@ interface RemoteStreamController : AutoCloseable {
 
     fun pause()
 
+    /** Set receiver master volume, normalized to 0..1. */
+    fun setVolume(volume: Float)
+
     fun stopAndDisconnect()
 
     override fun close()
