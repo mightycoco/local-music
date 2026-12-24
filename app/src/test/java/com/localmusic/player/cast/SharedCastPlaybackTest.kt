@@ -96,6 +96,7 @@ class SharedCastPlaybackTest {
         override fun prepare(song: Song?) { preparations.add(song) }
         override fun play() = Unit
         override fun pause() { pauses++ }
+        override fun setVolume(volume: Float) = Unit
         override fun stopAndDisconnect() { stops++ }
         override fun close() { closes++ }
     }
