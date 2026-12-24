@@ -32,6 +32,33 @@ class GoogleCastRemoteStreamControllerTest {
     )
 
     @Test
+    fun receiverVolumeIsAdoptedAndAppChangesUpdateReceiverMasterVolume() = runTest {
+        fixture().use { fixture ->
+            fixture.controller.prepare(song)
+            runCurrent()
+            fixture.media.emit(song.uri, RemoteStreamStatus.Playing)
+
+            assertEquals(0.42f, fixture.controller.state.value.volume!!, 0.001f)
+            fixture.controller.setVolume(0.73f)
+
+            assertEquals(listOf(0.73f), fixture.connection.volumeChanges)
+            assertEquals(0.73f, fixture.controller.state.value.volume!!, 0.001f)
+        }
+    }
+
+    @Test
+    fun externalReceiverVolumeChangesUpdateObservedState() = runTest {
+        fixture().use { fixture ->
+            fixture.controller.prepare(song)
+            runCurrent()
+            fixture.connection.volume = 0.81f
+            fixture.connection.listener?.onVolumeChanged(0.81f)
+
+            assertEquals(0.81f, fixture.controller.state.value.volume!!, 0.001f)
+        }
+    }
+
+    @Test
     fun oneDeviceSelectionWaitsForDelayedMediaChannel() = runTest {
         fixture(connected = false, mediaReady = false).use { fixture ->
             fixture.controller.prepare(song)
@@ -535,7 +562,14 @@ class GoogleCastRemoteStreamControllerTest {
         override var media: CastMediaConnection?
     ) : CastConnection {
         override val route = RemoteStreamRoute("speaker", "Test speaker")
+        override var volume: Float? = 0.42f
         override var listener: CastConnection.Listener? = null
+        val volumeChanges = mutableListOf<Float>()
+        override fun setVolume(volume: Float) {
+            this.volume = volume
+            volumeChanges += volume
+            listener?.onVolumeChanged(volume)
+        }
         var endSessionCalls = 0
 
         fun connect() {
