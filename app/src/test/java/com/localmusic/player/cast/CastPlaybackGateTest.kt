@@ -28,6 +28,24 @@ class CastPlaybackGateTest {
         assertFalse(isExplicitCastStopReason(MediaRouter.UNSELECT_REASON_UNKNOWN))
     }
 
+    @Test fun stopIntentIsBoundToTheDeviceWhoseRouteWasUnselected() {
+        assertTrue(isMatchingCastStopRoute("receiver-a", "receiver-a"))
+        assertFalse(isMatchingCastStopRoute("receiver-b", "receiver-a"))
+        assertFalse(isMatchingCastStopRoute(null, "receiver-a"))
+    }
+
+    @Test fun lateExplicitStopCompletesOnlyTheSameSessionAfterAnErroredEnd() {
+        assertTrue(shouldDisconnectAfterLateExplicitStop(endedWithError = true, sameSession = true))
+        assertFalse(shouldDisconnectAfterLateExplicitStop(endedWithError = false, sameSession = true))
+        assertFalse(shouldDisconnectAfterLateExplicitStop(endedWithError = true, sameSession = false))
+    }
+
+    @Test fun erroredEndCanBeConfirmedByAStopCallbackArrivingAfterInitialization() {
+        val pendingStoppedDeviceId = "receiver-a"
+        assertTrue(isMatchingCastStopRoute(pendingStoppedDeviceId, "receiver-a"))
+        assertFalse(isMatchingCastStopRoute(pendingStoppedDeviceId, "receiver-b"))
+    }
+
     @Test fun connectionKeepsOnlyExistingFallbackUntilMatchingReceiverIsReadyAndStopIsAcknowledged() {
         val marker = MemoryCastSessionMarker()
         val gate = CastPlaybackGate(marker)
