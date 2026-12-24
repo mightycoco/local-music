@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0 (minor release)
+
+- Fix local playback after stopping Cast \(\#13\) (5032609)
+- Synchronize Now Playing volume with Cast receiver \(\#16\) (99bbc1f)
+- Bump gradle/actions/setup\-gradle from 4\.4\.3 to 6\.5\.0 \(\#15\) (fb680cc)
+
 ## 0.11.0 (minor release)
 
 - Prevent Media3 crash from stale loading state \(\#14\) (49d550c)
