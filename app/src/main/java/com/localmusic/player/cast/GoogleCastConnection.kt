@@ -40,10 +40,14 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
         get() = !closed && !ending && activeSession?.isConnected == true
 
     override val volume: Float?
-        get() = activeSession?.volume?.toFloat()?.takeIf(Float::isFinite)?.coerceIn(0f, 1f)
+        get() = runCatching {
+            activeSession?.volume?.toFloat()?.takeIf(Float::isFinite)?.coerceIn(0f, 1f)
+        }.getOrNull()
 
     override fun setVolume(volume: Float) {
-        if (connected) activeSession?.setVolume(volume.coerceIn(0f, 1f).toDouble())
+        runCatching {
+            if (connected) activeSession?.setVolume(volume.coerceIn(0f, 1f).toDouble())
+        }.onFailure { error -> Log.w(LOG_TAG, "Could not set Cast receiver volume", error) }
     }
 
     private val castListener = object : Cast.Listener() {
@@ -126,7 +130,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
                         val manager = castContext.sessionManager
                         sessionManager = manager
                         activeSession = manager.currentCastSession
-                        attachCastListener(activeSession)
+                        if (connected) attachCastListener(activeSession)
                         manager.addSessionManagerListener(sessionListener, CastSession::class.java)
                         // Restore receiver ownership even when the app starts with an active session.
                         if (ending && activeSession != null) manager.endCurrentSession(true)
@@ -177,7 +181,6 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
         detachMedia()
         attachCastListener(null)
         activeSession = session
-        attachCastListener(session)
         ending = false
         listener?.onConnecting()
     }
@@ -190,6 +193,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
 
     private fun sessionConnected(session: CastSession) {
         if (closed || ending || session !== activeSession) return
+        attachCastListener(session)
         listener?.onConnected()
     }
 
