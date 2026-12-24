@@ -1,6 +1,6 @@
 ## Plan: Cast Online Streams to LAN Devices
 
-Add Google Cast sender support for current HTTP(S) radio streams, using the official Cast framework and its Default Media Receiver so compatible Chromecast built-in devices such as the Harman Kardon Citation Oasis fetch the stream directly. Keep local playback running during discovery/loading, pause it only after the receiver reports the same stream as `PLAYING`, retain remote play/pause and explicit stop-casting control, and never resume local playback automatically.
+Add Google Cast sender support for current HTTP(S) radio streams, using the official Cast framework and its Default Media Receiver so compatible Chromecast built-in devices such as the Harman Kardon Citation Oasis fetch the stream directly. Keep local playback running during discovery/loading, pause it only after the receiver reports the same stream as `PLAYING`, retain remote play/pause and explicit stop-casting control, synchronize the app's volume gesture with the Cast receiver's master volume, and never resume local playback automatically. When a Cast session becomes active, initialize the app volume display from the receiver's current volume; while casting, all app volume adjustments target receiver master volume and receiver-side/external volume changes update the app display. When casting ends, return to Android local media volume without copying the Cast level onto the phone.
 
 **Steps**
 
