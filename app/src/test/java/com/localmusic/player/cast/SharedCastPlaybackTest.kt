@@ -66,6 +66,20 @@ class SharedCastPlaybackTest {
         assertTrue(gate.state.value.blocksLocalStart)
     }
 
+    @Test fun appVolumeCommandsReachTheSharedReceiverController() {
+        lateinit var owned: FakeController
+        val gate = CastPlaybackGate()
+        val shared = SharedCastPlayback(gate) { _, state ->
+            FakeController(state).also { owned = it }
+        }
+        shared.ensureSessionObservation()
+        gate.sessionConnecting()
+
+        shared.setVolume(0.67f)
+
+        assertEquals(0.67f, owned.volume, 0.001f)
+    }
+
     @Test fun onlyMatchingAcknowledgementsPublishLocalStopToUiObservers() {
         lateinit var owned: FakeController
         val gate = CastPlaybackGate()
@@ -93,10 +107,11 @@ class SharedCastPlaybackTest {
         var closes = 0
         var stops = 0
         var pauses = 0
+        var volume = -1f
         override fun prepare(song: Song?) { preparations.add(song) }
         override fun play() = Unit
         override fun pause() { pauses++ }
-        override fun setVolume(volume: Float) = Unit
+        override fun setVolume(volume: Float) { this.volume = volume }
         override fun stopAndDisconnect() { stops++ }
         override fun close() { closes++ }
     }
