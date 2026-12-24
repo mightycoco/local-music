@@ -9,6 +9,7 @@ import androidx.core.view.doOnAttach
 import androidx.mediarouter.app.MediaRouteButton
 import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
+import com.google.android.gms.cast.Cast
 import com.google.android.gms.cast.CastDevice
 import com.google.android.gms.cast.CastStatusCodes
 import com.google.android.gms.cast.MediaInfo
@@ -33,6 +34,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
     private var mediaRouter: MediaRouter? = null
     private var activeSession: CastSession? = null
     private var activeMedia: GoogleCastMediaConnection? = null
+    private var observedSession: CastSession? = null
     private var ending = false
     // Stop intent is bound to the session that owned the route, never connection-wide.
     private var terminationRequestedSession: CastSession? = null
@@ -45,6 +47,26 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
 
     override val connected: Boolean
         get() = !closed && !ending && activeSession?.isConnected == true
+
+    override val volume: Float?
+        get() = runCatching { activeSession?.volume?.toFloat()?.takeIf(Float::isFinite)?.coerceIn(0f, 1f) }.getOrNull()
+
+    override fun setVolume(volume: Float) {
+        runCatching { if (connected) activeSession?.setVolume(volume.coerceIn(0f, 1f).toDouble()) }
+            .onFailure { error -> Log.w(LOG_TAG, "Could not set Cast receiver volume", error) }
+    }
+
+    private val castListener = object : Cast.Listener() {
+        override fun onVolumeChanged() { volume?.let { listener?.onVolumeChanged(it) } }
+    }
+
+    private fun attachCastListener(session: CastSession?) {
+        if (observedSession === session) return
+        observedSession?.removeCastListener(castListener)
+        observedSession = session
+        session?.addCastListener(castListener)
+        session?.let { volume?.let { value -> listener?.onVolumeChanged(value) } }
+    }
 
     override val route: RemoteStreamRoute?
         get() = activeSession?.castDevice?.let { device ->
@@ -104,6 +126,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
             // It is not proof that the user explicitly chose Stop casting.
             ending = true
             detachMedia()
+            attachCastListener(null)
             listener?.onEnding()
         }
 
@@ -154,6 +177,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
                         val manager = castContext.sessionManager
                         sessionManager = manager
                         activeSession = manager.currentCastSession
+                        if (connected) attachCastListener(activeSession)
                         activeSession?.let { session ->
                             if (session.castDevice?.deviceId?.let(pendingStoppedDeviceIds::remove) == true) {
                                 terminationRequestedSession = session
@@ -202,6 +226,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
         closed = true
         listener = null
         detachMedia()
+        attachCastListener(null)
         sessionManager?.removeSessionManagerListener(sessionListener, CastSession::class.java)
         mediaRouter?.removeCallback(mediaRouterCallback)
         mediaRouter = null
@@ -212,6 +237,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
     private fun beginSession(session: CastSession) {
         if (closed) return
         detachMedia()
+        attachCastListener(null)
         activeSession = session
         ending = false
         terminationRequestedSession = null
@@ -227,6 +253,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
 
     private fun sessionConnected(session: CastSession) {
         if (closed || ending || session !== activeSession) return
+        attachCastListener(session)
         listener?.onConnected()
     }
 
@@ -241,12 +268,14 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
         ending = true
         if (awaitingExplicitStopConfirmation) endedWithErrorSession = session
         detachMedia()
+        attachCastListener(null)
         listener?.onConnectionFailed("$message (code $code)")
     }
 
     private fun sessionDisconnected(session: CastSession) {
         if (closed || session !== activeSession) return
         detachMedia()
+        attachCastListener(null)
         activeSession = null
         ending = false
         terminationRequestedSession = null

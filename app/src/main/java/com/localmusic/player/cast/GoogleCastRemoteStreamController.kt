@@ -45,6 +45,10 @@ internal class GoogleCastRemoteStreamController(
                 }
             }
 
+            override fun onVolumeChanged(volume: Float) {
+                mutableState.value = mutableState.value.copy(volume = volume.coerceIn(0f, 1f))
+            }
+
             override fun onConnected() {
                 gate.sessionConnected()
                 if (preparedSong != null && !reconcileWithoutLoad) loadPreparedSong() else observeExistingSession()
@@ -105,6 +109,12 @@ internal class GoogleCastRemoteStreamController(
         activeClient?.pause()
     }
 
+    override fun setVolume(volume: Float) {
+        if (!closed && connection.connected && gate.needsReconciliation) {
+            connection.setVolume(volume.coerceIn(0f, 1f))
+        }
+    }
+
     override fun stopAndDisconnect() {
         if (closed) return
         // End the receiver application, rather than racing an asynchronous media STOP
@@ -161,7 +171,8 @@ internal class GoogleCastRemoteStreamController(
                     requestedSongId = matchingSong?.id,
                     requestedUri = snapshot.uri,
                     errorMessage = snapshot.errorMessage,
-                    localPlaybackStopped = hasStoppedLocally(matchingSong?.id, snapshot.uri)
+                    localPlaybackStopped = hasStoppedLocally(matchingSong?.id, snapshot.uri),
+                    volume = connection.volume
                 )
                 when (snapshot.status) {
                     RemoteStreamStatus.Playing, RemoteStreamStatus.Paused -> {
@@ -330,7 +341,12 @@ internal class GoogleCastRemoteStreamController(
 
     private fun reset() {
         clearRequest()
-        mutableState.value = RemoteStreamState()
+        // Keep receiver volume available while the Cast session remains connected,
+        // even if its current media item stops or a new stream is being prepared.
+        mutableState.value = RemoteStreamState(
+            route = connection.route.takeIf { connection.connected },
+            volume = connection.volume.takeIf { connection.connected }
+        )
     }
 
     private fun Song.toState(status: RemoteStreamStatus) = RemoteStreamState(
@@ -338,7 +354,8 @@ internal class GoogleCastRemoteStreamController(
         route = connection.route,
         requestedSongId = id,
         requestedUri = uri,
-        localPlaybackStopped = hasStoppedLocally(id, uri)
+        localPlaybackStopped = hasStoppedLocally(id, uri),
+        volume = connection.volume
     )
 
     private fun hasStoppedLocally(songId: String?, uri: String?): Boolean = gate.state.value.let { ownership ->

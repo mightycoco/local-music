@@ -378,6 +378,7 @@ private fun NowPlayingArtwork(
             actions.playback.next()
         },
         onVisualizerEnabledChange = actions.playback.setVisualizerEnabled,
+        remoteStreamState = state.remoteStreamState,
         modifier = modifier.clip(MaterialTheme.shapes.extraLarge)
             .background(MaterialTheme.colorScheme.surfaceContainer)
     )
