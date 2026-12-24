@@ -77,7 +77,7 @@ class SharedCastPlaybackTest {
 
         shared.setVolume(0.67f)
 
-        assertEquals(0.67f, owned.volume, 0.001f)
+        assertEquals(0.67f, owned.recordedVolume, 0.001f)
     }
 
     @Test fun onlyMatchingAcknowledgementsPublishLocalStopToUiObservers() {
@@ -107,11 +107,11 @@ class SharedCastPlaybackTest {
         var closes = 0
         var stops = 0
         var pauses = 0
-        var volume = -1f
+        var recordedVolume = -1f
         override fun prepare(song: Song?) { preparations.add(song) }
         override fun play() = Unit
         override fun pause() { pauses++ }
-        override fun setVolume(volume: Float) { this.volume = volume }
+        override fun setVolume(volume: Float) { recordedVolume = volume }
         override fun stopAndDisconnect() { stops++ }
         override fun close() { closes++ }
     }
