@@ -341,7 +341,12 @@ internal class GoogleCastRemoteStreamController(
 
     private fun reset() {
         clearRequest()
-        mutableState.value = RemoteStreamState()
+        // Keep receiver volume available while the Cast session remains connected,
+        // even if its current media item stops or a new stream is being prepared.
+        mutableState.value = RemoteStreamState(
+            route = connection.route.takeIf { connection.connected },
+            volume = connection.volume.takeIf { connection.connected }
+        )
     }
 
     private fun Song.toState(status: RemoteStreamStatus) = RemoteStreamState(
