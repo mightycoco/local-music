@@ -14,6 +14,7 @@
 
 ## Unreleased
 
+- Synchronize Now Playing volume gestures and the volume indicator with Google Cast receiver master volume, including initial volume adoption and external receiver changes.
 - Harden Google Cast handoff recovery by releasing local engines only after receiver readiness and containing failed stop/focus-cleanup operations.
 - Add bounded exception details to opt-in diagnostics with URI and absolute filesystem path redaction.
 - Fix duplicate FileProvider registration and initialize diagnostics before Activity or playback Service startup.
