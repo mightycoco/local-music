@@ -20,5 +20,7 @@ data class RemoteStreamState(
     val requestedSongId: String? = null,
     val requestedUri: String? = null,
     val errorMessage: String? = null,
-    val localPlaybackStopped: Boolean = false
+    val localPlaybackStopped: Boolean = false,
+    /** Receiver master volume in the Cast protocol's normalized 0..1 range. */
+    val volume: Float? = null
 )
