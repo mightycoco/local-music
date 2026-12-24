@@ -155,7 +155,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
                         sessionManager = manager
                         activeSession = manager.currentCastSession
                         activeSession?.let { session ->
-                            if (pendingStoppedDeviceIds.remove(session.castDevice?.deviceId)) {
+                            if (session.castDevice?.deviceId?.let(pendingStoppedDeviceIds::remove) == true) {
                                 terminationRequestedSession = session
                             }
                         }
@@ -251,7 +251,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
         ending = false
         terminationRequestedSession = null
         endedWithErrorSession = null
-        pendingStoppedDeviceIds.remove(session.castDevice?.deviceId)
+        session.castDevice?.deviceId?.let(pendingStoppedDeviceIds::remove)
         listener?.onDisconnected()
     }
 
