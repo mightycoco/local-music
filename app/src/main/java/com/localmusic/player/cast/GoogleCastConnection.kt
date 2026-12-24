@@ -7,6 +7,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.view.doOnAttach
 import androidx.mediarouter.app.MediaRouteButton
+import com.google.android.gms.cast.Cast
 import com.google.android.gms.cast.CastStatusCodes
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
@@ -29,6 +30,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
     private var sessionManager: SessionManager? = null
     private var activeSession: CastSession? = null
     private var activeMedia: GoogleCastMediaConnection? = null
+    private var observedSession: CastSession? = null
     private var ending = false
     private var closed = false
 
@@ -36,6 +38,27 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
 
     override val connected: Boolean
         get() = !closed && !ending && activeSession?.isConnected == true
+
+    override val volume: Float?
+        get() = activeSession?.volume?.toFloat()?.takeIf(Float::isFinite)?.coerceIn(0f, 1f)
+
+    override fun setVolume(volume: Float) {
+        if (connected) activeSession?.setVolume(volume.coerceIn(0f, 1f).toDouble())
+    }
+
+    private val castListener = object : Cast.Listener() {
+        override fun onVolumeChanged() {
+            volume?.let { listener?.onVolumeChanged(it) }
+        }
+    }
+
+    private fun attachCastListener(session: CastSession?) {
+        if (observedSession === session) return
+        observedSession?.removeCastListener(castListener)
+        observedSession = session
+        session?.addCastListener(castListener)
+        session?.let { volume?.let { value -> listener?.onVolumeChanged(value) } }
+    }
 
     override val route: RemoteStreamRoute?
         get() = activeSession?.castDevice?.let { device ->
@@ -69,6 +92,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
             if (closed || session !== activeSession) return
             ending = true
             detachMedia()
+            attachCastListener(null)
             listener?.onEnding()
         }
 
@@ -102,6 +126,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
                         val manager = castContext.sessionManager
                         sessionManager = manager
                         activeSession = manager.currentCastSession
+                        attachCastListener(activeSession)
                         manager.addSessionManagerListener(sessionListener, CastSession::class.java)
                         // Restore receiver ownership even when the app starts with an active session.
                         if (ending && activeSession != null) manager.endCurrentSession(true)
@@ -141,6 +166,7 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
         closed = true
         listener = null
         detachMedia()
+        attachCastListener(null)
         sessionManager?.removeSessionManagerListener(sessionListener, CastSession::class.java)
         sessionManager = null
         activeSession = null
@@ -149,7 +175,9 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
     private fun beginSession(session: CastSession) {
         if (closed) return
         detachMedia()
+        attachCastListener(null)
         activeSession = session
+        attachCastListener(session)
         ending = false
         listener?.onConnecting()
     }
@@ -170,12 +198,14 @@ internal class GoogleCastConnection(context: Context) : CastConnection {
         Log.w(LOG_TAG, "$message: $code")
         ending = true
         detachMedia()
+        attachCastListener(null)
         listener?.onConnectionFailed("$message (code $code)")
     }
 
     private fun sessionDisconnected(session: CastSession) {
         if (closed || session !== activeSession) return
         detachMedia()
+        attachCastListener(null)
         activeSession = null
         ending = false
         listener?.onDisconnected()
