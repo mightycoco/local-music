@@ -18,8 +18,8 @@ test("accepts only signed GitHub debug and release APK tasks", () => {
 
 test("APK commands select the signed GitHub release and debug build tasks", () => {
     const { scripts } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-    assert.equal(scripts["build:apk"], "node scripts/build-local-aab.mjs assembleGithubRelease");
-    assert.equal(scripts["build:debug"], "node scripts/build-local-aab.mjs assembleGithubDebug");
+    assert.equal(scripts["build:apk"], "node scripts/build-local-release.mjs assembleGithubRelease");
+    assert.equal(scripts["build:debug"], "node scripts/build-local-release.mjs assembleGithubDebug");
     assert.equal(scripts["build:release"], "node scripts/build-local-release.mjs assembleGithubRelease");
 });
 
