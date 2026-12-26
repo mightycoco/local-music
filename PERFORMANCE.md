@@ -15,7 +15,7 @@ Fixture preparation is outside the measured region. A fixture activity compiled 
 
 The harness uses the standard AndroidJUnitRunner and Macrobenchmark output storage. Macrobenchmark's temporary Android/media files change MediaStore's global generation, so a MediaStore-only synthetic fixture would correctly trigger reconciliation and disappear. The SAF fixture avoids that interference while retaining normal production refresh logic. Assertions fail if the prepared library or restored queue disappears.
 
-The benchmark APK alone contains the fixture activity, DocumentsProvider, and profiling manifest entry. Production `githubRelease` and `playRelease` artifacts contain none of these. The fixture also checks its `.benchmark` application ID before modifying data.
+The benchmark APK alone contains the fixture activity, DocumentsProvider, and profiling manifest entry. The production `githubRelease` artifact contains none of these. The fixture also checks its `.benchmark` application ID before modifying data.
 
 ## Build and run
 

@@ -35,7 +35,7 @@ try {
     const alias = process.env.ANDROID_KEY_ALIAS || readMetadata("localmusic.signing.keyAlias", "local-music");
     console.log(`Building signed artifacts: ${tasks.join(", ")}. Gradle verifies the shared signing certificate before packaging.`);
     const result = spawnSync(process.platform === "win32" ? "gradlew.bat" : "./gradlew",
-        ["testGithubDebugUnitTest", "testPlayDebugUnitTest", ...tasks], {
+        ["testGithubDebugUnitTest", ...tasks], {
             env: { ...process.env, ANDROID_KEYSTORE_PATH: keystorePath,
                 ANDROID_KEYSTORE_PASSWORD: storePassword, ANDROID_KEY_PASSWORD: keyPassword,
                 ANDROID_KEY_ALIAS: alias },
