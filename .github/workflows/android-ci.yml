@@ -54,7 +54,7 @@ jobs:
 
       - name: Test and build isolated development APK
         if: github.event_name == 'pull_request' || env.HAS_SIGNING_SECRETS != 'true'
-        run: ./gradlew testGithubDebugUnitTest testPlayDebugUnitTest assembleGithubDevelopment
+        run: ./gradlew testGithubDebugUnitTest assembleGithubDevelopment
 
       - name: Upload signed installable APK
         if: github.event_name != 'pull_request' && env.HAS_SIGNING_SECRETS == 'true'
@@ -106,20 +106,12 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: npm run build:aab -- assembleGithubRelease bundlePlayRelease
+        run: npm run build:release
 
       - name: Upload signed release APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: local-music-release-apk
           path: app/build/outputs/apk/github/release/app-github-release.apk
-          if-no-files-found: error
-          compression-level: 0
-
-      - name: Upload signed release bundle
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: local-music-release-aab
-          path: app/build/outputs/bundle/playRelease/app-play-release.aab
           if-no-files-found: error
           compression-level: 0
