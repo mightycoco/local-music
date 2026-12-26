@@ -206,7 +206,6 @@ android {
     flavorDimensions += "distribution"
     productFlavors {
         create("github") { dimension = "distribution" }
-        create("play") { dimension = "distribution" }
     }
 
     signingConfigs {
