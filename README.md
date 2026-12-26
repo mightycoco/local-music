@@ -67,18 +67,6 @@ For a release APK with the same certificate, run `npm run build:apk`. Its output
 
 For development without the release key, run `gradlew.bat assembleGithubDevelopment`. This creates `app/build/outputs/apk/github/development/app-github-development.apk` with the separate application ID `com.localmusic.player.development` and the machine's debug certificate. It installs alongside the main app.
 
-Create a signed Google Play upload bundle using the signing environment or an interactive password prompt:
-
-```cmd
-npm run build:aab
-```
-
-Output:
-
-```text
-app\build\outputs\bundle\playRelease\app-play-release.aab
-```
-
 ## Release Signing and CI
 
 ### Play Protect warning
@@ -117,7 +105,7 @@ The workflow requires the same four repository secrets already used by signed CI
 
 The workflow adds a section such as `## 0.2.0 (minor release)` to the top of `CHANGELOG.md`, below its title. It lists commit subjects and short hashes in chronological order since the previous stable `vX.Y.Z` tag on main's first-parent history, or all commits for the first release. Older changelog sections are preserved. The version changes and changelog are committed together before the build, so the tag contains the release's own history.
 
-The workflow runs the release-helper and both distribution variants' Android unit tests, builds a signed GitHub release APK, checks its version metadata, and saves a 30-day Actions artifact. It then atomically pushes the version commit to `main` and creates an annotated `vX.Y.Z` tag. A separate publication job attaches `local-music-vX.Y.Z.apk` to a draft GitHub Release and publishes it as the latest release after upload succeeds. APKs are Release assets associated with a tag; Git tags themselves do not store assets. The release remains available independently of Actions artifact retention. This workflow publishes the APK only; the existing tag-triggered CI still builds APK and AAB when a tag is pushed manually.
+The workflow runs the release-helper and GitHub-variant Android unit tests, builds a signed GitHub release APK, checks its version metadata, and saves a 30-day Actions artifact. It then atomically pushes the version commit to `main` and creates an annotated `vX.Y.Z` tag. A separate publication job attaches `local-music-vX.Y.Z.apk` to a draft GitHub Release and publishes it as the latest release after upload succeeds. APKs are Release assets associated with a tag; Git tags themselves do not store assets. The release remains available independently of Actions artifact retention. This workflow publishes the APK only; tag-triggered CI also builds the signed APK.
 
 If the build fails, no version change or tag is pushed. If `main` changes during the build, the workflow stops instead of publishing an APK from an outdated checkout; start a new run to include current `main`. Release runs are serialized, and existing tags are never overwritten. Pushes using `GITHUB_TOKEN` do not trigger another CI run, so this workflow performs its own tests and build.
 
