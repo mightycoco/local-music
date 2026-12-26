@@ -1,12 +1,11 @@
 export function signedBuildTasks(args) {
     const aliases = new Map([
         ["assembleRelease", "assembleGithubRelease"],
-        ["bundleRelease", "bundlePlayRelease"],
         ["assembleDebug", "assembleGithubDebug"],
     ]);
-    const names = ["assembleGithubRelease", "assemblePlayRelease", "bundlePlayRelease", "assembleGithubDebug", "assemblePlayDebug"];
+    const names = ["assembleGithubRelease", "assembleGithubDebug"];
     const allowed = new Set(names.flatMap(name => [name, `app:${name}`, `:app:${name}`]));
-    const tasks = args.length ? args.map(value => aliases.get(value) ?? value) : ["bundlePlayRelease"];
+    const tasks = args.length ? args.map(value => aliases.get(value) ?? value) : ["assembleGithubRelease"];
     if (tasks.some(value => !allowed.has(value))) {
         throw new Error(`Choose ${names.join(", ")}.`);
     }
